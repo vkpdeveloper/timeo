@@ -15,6 +15,7 @@ import {
   ListChecks,
   Moon,
   Plus,
+  RotateCcw,
   Scale,
   ShieldCheck,
   Target,
@@ -37,7 +38,7 @@ import { onRunFinished, startRun, useRuns } from "@/lib/ai/runs-client";
 import type { AssistantRun, SavedItem } from "@/lib/ai/shared";
 import { cn } from "@/lib/cn";
 import { Timi } from "./timi";
-import { Composer, type SendOrigin } from "./composer";
+import { Composer, type ComposerHandle, type SendOrigin } from "./composer";
 
 const ICONS: Record<string, typeof Check> = {
   dumbbell: Dumbbell,
@@ -136,6 +137,7 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
   const [todayOpen, setTodayOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
+  const composer = useRef<ComposerHandle>(null);
   const { atBottom, toBottom, release } = useStickToBottom(contentRef);
   const composerH = useHeight(composerRef);
 
@@ -204,6 +206,12 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
       return false;
     }
   };
+  // from a pill or Try again: a failed send lands in the composer, with the reason
+  const resend = async (text: string) => {
+    const ok = await send(text);
+    if (!ok) composer.current?.failed(text);
+    return ok;
+  };
 
   const day = fmt({ weekday: "short", month: "short", day: "numeric" }, timezone);
   const working = list.some((r) => r.status === "running");
@@ -217,7 +225,7 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
           <button
             type="button"
             onClick={() => (history.length > 1 ? router.back() : router.push("/app"))}
-            className="tap inline-flex h-9 items-center justify-self-start rounded-full pr-3 pl-1.5 text-[15px] font-medium text-ink-2 hover:bg-sunken"
+            className="tap inline-flex h-11 items-center justify-self-start rounded-full pr-3 pl-1.5 text-[15px] font-medium text-ink-2 hover:bg-sunken"
           >
             <ChevronLeft className="size-5" strokeWidth={2} />
             Back
@@ -234,7 +242,7 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
               type="button"
               onClick={() => setTodayOpen(true)}
               aria-label="Today's plan and tasks"
-              className="tap grid size-9 place-items-center rounded-full text-ink-2 hover:bg-sunken xl:hidden"
+              className="tap grid size-11 place-items-center rounded-full text-ink-2 hover:bg-sunken xl:hidden"
             >
               <ListChecks className="size-[18px]" />
             </button>
@@ -244,7 +252,7 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
 
       <div ref={contentRef} role="log" className={cn("px-4 pt-[calc(var(--safe-top)+56px)] pb-[calc(var(--composer-h)+16px)] sm:px-6", BESIDE_PANEL)}>
         <div className="mx-auto w-full max-w-[760px]">
-          {list.length === 0 && <EmptyState onPick={send} />}
+          {list.length === 0 && <EmptyState onPick={resend} />}
           {list.map((run, i) => {
             const newDay = i === 0 || day.format(run.createdAt) !== day.format(list[i - 1].createdAt);
             return (
@@ -261,6 +269,7 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
                   timezone={timezone}
                   sentFrom={sent?.id === run.id ? sent.from : undefined}
                   latest={run.id === latestId}
+                  onRetry={() => resend(run.input)}
                   onUndone={() =>
                     setRuns((p) => ({
                       ...p,
@@ -293,12 +302,12 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
               type="button"
               onClick={() => toBottom()}
               aria-label="Scroll to latest"
-              className="tap absolute bottom-full left-1/2 mb-3 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-float animate-in fade-in"
+              className="tap absolute bottom-full left-1/2 mb-3 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-float animate-in fade-in before:absolute before:-inset-1.5 before:content-['']"
             >
               <ArrowDown className="size-4" />
             </button>
           )}
-          <Composer onSend={send} autoFocus={list.length === 0} suggestions={list.length > 0 && !working ? GUIDE_SUGGESTIONS : undefined} />
+          <Composer ref={composer} onSend={send} autoFocus={list.length === 0} suggestions={list.length > 0 && !working ? GUIDE_SUGGESTIONS : undefined} />
           <p className="mt-2 hidden text-center text-[11.5px] text-ink-3 sm:block">Runs in the background. You can close Timeo and get a notification.</p>
         </div>
       </div>
@@ -426,6 +435,7 @@ function RunView({
   sentFrom,
   latest,
   onUndone,
+  onRetry,
 }: {
   run: AssistantRun;
   timezone: string;
@@ -433,6 +443,8 @@ function RunView({
   /** The newest run: Timi is happy about it once it's done. */
   latest?: boolean;
   onUndone: () => void;
+  /** Sends the same message again, as a new run. */
+  onRetry: () => void;
 }) {
   const parts = run.parts as AiPart[];
   const running = run.status === "running";
@@ -454,10 +466,20 @@ function RunView({
         <Progress run={run} steps={steps} latest={latest} />
 
         {run.status === "error" && (
-          <p className="rise flex items-start gap-2 text-[14px] leading-snug font-medium text-warn" role="alert">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <span>Couldn&apos;t finish. {run.error?.slice(0, 180)}</span>
-          </p>
+          <div className="rise">
+            <p className="flex items-start gap-2 text-[14px] leading-snug font-medium text-warn" role="alert">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>Couldn&apos;t finish. {run.error?.slice(0, 180)}</span>
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="tap mt-2 inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink hover:bg-surface-2"
+            >
+              <RotateCcw className="size-4" />
+              Try again
+            </button>
+          </div>
         )}
 
         {answer && (
@@ -561,6 +583,7 @@ function Step({ part }: { part: AiPart }) {
 function SavedCard({ run, saved, onUndone }: { run: AssistantRun; saved: SavedItem[]; onUndone: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [failed, setFailed] = useState(false);
   const done = run.status === "done";
   return (
     <CardList className={cn("stagger divide-y divide-line [--stagger:40ms]", run.undone && "opacity-60")}>
@@ -572,18 +595,30 @@ function SavedCard({ run, saved, onUndone }: { run: AssistantRun; saved: SavedIt
             disabled={pending}
             onClick={() =>
               start(async () => {
-                await undoTell(run.id);
+                setFailed(false);
+                try {
+                  await undoTell(run.id);
+                } catch {
+                  setFailed(true);
+                  return;
+                }
                 onUndone();
                 router.refresh();
               })
             }
-            className="tap ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-sunken disabled:opacity-50"
+            className="tap relative ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-2 before:absolute before:-inset-1.5 before:content-[''] hover:bg-sunken disabled:opacity-50"
           >
             <Undo2 className="size-3.5" />
             {pending ? "Undoing" : "Undo"}
           </button>
         )}
       </div>
+      {failed && !run.undone && (
+        <p role="alert" className="flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium text-warn">
+          <AlertCircle className="size-3.5 shrink-0" />
+          Couldn&apos;t undo. Try again.
+        </p>
+      )}
       {saved.slice(0, 8).map((s, i) => {
         const Icon = ICONS[s.icon ?? "check"] ?? Check;
         return (
@@ -620,7 +655,7 @@ function Actions({ run, answer, time }: { run: AssistantRun; answer?: string; ti
       <button
         type="button"
         onClick={copy}
-        className="tap inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-3 hover:bg-sunken hover:text-ink-2"
+        className="tap relative inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-3 before:absolute before:-inset-1.5 before:content-[''] hover:bg-sunken hover:text-ink-2"
         aria-label="Copy reply"
       >
         {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}

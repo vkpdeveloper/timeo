@@ -23,6 +23,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Android: the keyboard shrinks the layout, so the composer and sheet footers stay above it
+  interactiveWidget: "resizes-content",
   // theme-color is set by the boot script (src/lib/themes.ts) to follow the mode
 };
 

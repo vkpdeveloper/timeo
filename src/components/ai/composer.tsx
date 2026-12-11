@@ -1,12 +1,18 @@
 "use client";
 
-import { ArrowUp, Mic } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowUp, Mic } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { useClientValue } from "@/lib/hooks";
 
 /** Screen position of the first line of text when it was sent, so the bubble can fly up from there. */
 export type SendOrigin = { x: number; y: number };
+
+/** Lets the page put a message that failed to send back in the input. */
+export type ComposerHandle = { failed: (text: string) => void };
+
+const isTyping = (el: Element | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 type SpeechRec = {
   lang: string;
@@ -32,18 +38,22 @@ function getRecognition(): SpeechRec | null {
 /**
  * The assistant's input: auto-growing text, voice, and a round send button. Enter sends; Shift+Enter is a new line.
  * Sending is optimistic: the input clears at once and only refills if the send fails.
+ * With a mouse it takes focus on arrival; "/" focuses it from anywhere on the page, Escape lets go.
  */
 export function Composer({
+  ref: handle,
   onSend,
   autoFocus,
   suggestions,
 }: {
+  ref?: Ref<ComposerHandle>;
   onSend: (text: string, origin?: SendOrigin) => Promise<boolean>;
   autoFocus?: boolean;
   /** Ready prompts shown as pills above the input while it's empty (GUIDE_SUGGESTIONS). */
   suggestions?: { label: string; prompt: string }[];
 }) {
   const [text, setText] = useState("");
+  const [failed, setFailed] = useState(false);
   const [listening, setListening] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRec | null>(null);
@@ -57,6 +67,25 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
+  const fail = (v: string) => {
+    setText((cur) => cur || v);
+    setFailed(true);
+  };
+  useImperativeHandle(handle, () => ({ failed: fail }));
+
+  // desktop: ready to type on arrival, "/" to come back, Escape to let go
+  useEffect(() => {
+    if (matchMedia("(hover: hover) and (pointer: fine)").matches) ref.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (isTyping(document.activeElement) || document.querySelector('[role="dialog"], dialog[open]')) return;
+      e.preventDefault();
+      ref.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const send = () => {
     const v = text.trim();
     if (!v) return;
@@ -66,10 +95,11 @@ export function Composer({
       recRef.current.stop();
     }
     setText("");
+    setFailed(false);
     ref.current?.focus();
     // px-2.5 / py-2.5 on the textarea: where the first line of text starts
     onSend(v, box && { x: box.left + 10, y: box.top + 10 }).then((ok) => {
-      if (!ok) setText((cur) => cur || v);
+      if (!ok) fail(v);
     });
   };
 
@@ -103,13 +133,24 @@ export function Composer({
               key={s.label}
               type="button"
               title={s.prompt}
-              onClick={() => onSend(s.prompt)}
+              onClick={() => {
+                setFailed(false);
+                onSend(s.prompt).then((ok) => {
+                  if (!ok) fail(s.prompt);
+                });
+              }}
               className="tap relative h-9 shrink-0 rounded-full border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium whitespace-nowrap text-ink-2 after:absolute after:inset-x-0 after:-inset-y-1 hover:text-ink"
             >
               {s.label}
             </button>
           ))}
         </div>
+      )}
+      {failed && (
+        <p role="alert" className="mb-2 flex items-center gap-1.5 px-1 text-[13.5px] font-medium text-warn">
+          <AlertCircle className="size-4 shrink-0" />
+          Couldn&apos;t send. Check your connection and try again.
+        </p>
       )}
       <form
         onSubmit={(e) => {
@@ -123,8 +164,15 @@ export function Composer({
           rows={1}
           value={text}
           autoFocus={autoFocus}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setFailed(false);
+          }}
           onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.currentTarget.blur();
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
