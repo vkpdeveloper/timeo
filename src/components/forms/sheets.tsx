@@ -12,7 +12,7 @@ import { DatePicker, TimePicker } from "@/components/ui/pickers";
 import { Sheet } from "@/components/ui/sheet";
 import type { Block, Task } from "@/db/schema";
 import { colorVar } from "@/lib/colors";
-import { addDays, formatDuration, parseTime, toTimeInput } from "@/lib/dates";
+import { addDays, formatDuration, nowMinIn, parseTime, toTimeInput } from "@/lib/dates";
 
 type BaseProps = { open: boolean; onClose: () => void };
 
@@ -230,17 +230,20 @@ export function BlockSheet({
   onClose,
   goals,
   today,
+  timezone,
   block,
   defaults,
 }: BaseProps & {
   goals: GoalOption[];
   today: string;
+  /** The account's timezone, so a new block's default start matches "Today"; device clock without it */
+  timezone?: string;
   block?: Block;
   defaults?: { date?: string; start?: number; end?: number; goalId?: string; kind?: Block["kind"]; title?: string; taskId?: string };
 }) {
   const { error, setError, pending: saving, formId, onSubmit, onKeyDown } = useSubmit(block ? updateBlock : createBlock, onClose);
   const [pending, start] = useTransition();
-  // with no start given, BlockTimes starts at the next quarter hour on the device clock
+  // with no start given, BlockTimes starts at the next quarter hour (account timezone, else device clock)
   const startMin = block?.startMin ?? defaults?.start;
   const endMin = block?.endMin ?? defaults?.end ?? (startMin != null ? startMin + 60 : undefined);
 
@@ -298,7 +301,7 @@ export function BlockSheet({
         <Field label="Day">
           <DatePicker name="date" defaultValue={block?.date ?? defaults?.date ?? today} today={today} aria-label="Day" />
         </Field>
-        <BlockTimes startMin={startMin} endMin={endMin} />
+        <BlockTimes startMin={startMin} endMin={endMin} timezone={timezone} />
         {block && block.rescheduleCount > 0 && (
           <p className="mb-4 px-1 text-[13px] text-ink-3">Moved {block.rescheduleCount}× so far. The coach watches for blocks that keep slipping.</p>
         )}
@@ -313,18 +316,26 @@ export function BlockSheet({
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
 /** The next quarter hour on the device clock, capped at 23:00. */
-function nextQuarterHour() {
+function nextQuarterHour(timezone?: string) {
   const now = new Date();
-  return Math.min(23 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 15) * 15);
+  let min = now.getHours() * 60 + now.getMinutes();
+  if (timezone) {
+    try {
+      min = nowMinIn(timezone, now);
+    } catch {
+      // unknown zone: keep the device clock
+    }
+  }
+  return Math.min(23 * 60, Math.ceil((min + 1) / 15) * 15);
 }
 
 /**
  * Start and end; moving the start keeps the length, and End offers one-tap lengths.
  * Without a start it opens at the next quarter hour (read on the client, when the sheet renders).
  */
-function BlockTimes({ startMin: givenStart, endMin: givenEnd }: { startMin?: number; endMin?: number }) {
+function BlockTimes({ startMin: givenStart, endMin: givenEnd, timezone }: { startMin?: number; endMin?: number; timezone?: string }) {
   const [initial] = useState(() => {
-    const s = givenStart ?? nextQuarterHour();
+    const s = givenStart ?? nextQuarterHour(timezone);
     return { s, e: Math.min(givenEnd ?? s + 60, 23 * 60 + 59) };
   });
   const startMin = initial.s;

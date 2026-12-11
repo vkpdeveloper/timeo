@@ -210,7 +210,7 @@ export function AskHost() {
       {ctx && (
         <>
           <TaskSheet open={mode === "task"} onClose={close} goals={ctx.goals} today={ctx.today} />
-          <BlockSheet open={mode === "block"} onClose={close} goals={ctx.goals} today={ctx.today} />
+          <BlockSheet open={mode === "block"} onClose={close} goals={ctx.goals} today={ctx.today} timezone={ctx.timezone} />
           <MealSheet open={mode === "meal"} onClose={close} today={ctx.today} />
           <WeighInSheet open={mode === "weight"} onClose={close} today={ctx.today} />
         </>
