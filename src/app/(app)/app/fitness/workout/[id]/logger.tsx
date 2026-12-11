@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus } from "lucide-react";
-import { motion } from "motion/react";
+import { ArrowUp, Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle } from "@/components/ui/controls";
 import { LinearProgress } from "@/components/ui/live";
@@ -20,6 +20,8 @@ import {
   fmtRest,
   fmtSet,
   fmtVolume,
+  progressionFor,
+  repChoices,
   type ExerciseOption,
 } from "@/lib/fitness-math";
 import { useWorkoutClock } from "../../_components/workout-clock";
@@ -491,6 +493,33 @@ export function Logger({
     document.getElementById(`set-${upNextId}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
   }, [upNextId, editing, reduce]);
 
+  // The log bar shows while the next set is off screen.
+  const [upNextInView, setUpNextInView] = useState(true);
+  useEffect(() => {
+    if (editing || !upNextId || typeof IntersectionObserver === "undefined") return;
+    const el = document.getElementById(`set-${upNextId}`);
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setUpNextInView(e.isIntersecting), {
+      rootMargin: "-72px 0px -96px 0px",
+      threshold: 0.5,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [upNextId, openSet, editing]);
+
+  const logUpNext = () => {
+    if (!upNext) return;
+    setFocus(null);
+    toggleDone(upNext.bi, upNext.si);
+  };
+  const showUpNext = () => {
+    if (!upNextId) return;
+    setFocus(upNextId);
+    requestAnimationFrame(() =>
+      document.getElementById(`set-${upNextId}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" }),
+    );
+  };
+
   return (
     <div style={tintStyle} className="pb-44">
       {/* Header: back, the clock, finish */}
@@ -635,6 +664,18 @@ export function Logger({
       )}
 
       <RestBar rest={rest} next={nextLabel} />
+      {!editing && upNext && (
+        <LogBar
+          show={!upNextInView && !rest.active && !rest.finished}
+          block={blocks[upNext.bi]}
+          si={upNext.si}
+          name={exById.get(blocks[upNext.bi].exerciseId)?.name ?? "Exercise"}
+          bodyweight={exById.get(blocks[upNext.bi].exerciseId)?.type === "bodyweight"}
+          last={history[blocks[upNext.bi].exerciseId]?.last?.sets}
+          onLog={logUpNext}
+          onShow={showUpNext}
+        />
+      )}
 
       <ExercisePicker
         open={picker != null}
@@ -698,6 +739,74 @@ export function Logger({
         color={color}
       />
     </div>
+  );
+}
+
+/** Bottom bar for the set to do next, when it has scrolled away: what it will save and one Log button. */
+function LogBar({
+  show,
+  block,
+  si,
+  name,
+  bodyweight,
+  last,
+  onLog,
+  onShow,
+}: {
+  show: boolean;
+  block: Block;
+  si: number;
+  name: string;
+  bodyweight: boolean;
+  last: PrevSet[] | undefined;
+  onLog: () => void;
+  onShow: () => void;
+}) {
+  const reduce = useReducedMotion();
+  const s = block.sets[si];
+  const suggest = suggestFor(block, si, last);
+  const weight = s.weight || (suggest?.weightKg != null ? String(suggest.weightKg) : "");
+  const reps = s.reps || (suggest?.reps != null ? String(suggest.reps) : "");
+  const ready = weight !== "" || reps !== "";
+  const n = s.warmup ? "Warm-up" : `Set ${block.sets.slice(0, si + 1).filter((x) => !x.warmup).length}`;
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div
+          initial={reduce ? { opacity: 0 } : { y: 96, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={reduce ? { opacity: 0 } : { y: 96, opacity: 0 }}
+          transition={springs.sheet}
+          className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,var(--safe-bottom))] lg:left-[84px]"
+        >
+          <div className="mx-auto flex max-w-[620px] items-center gap-2 rounded-[20px] border border-line-strong bg-surface p-2 pl-4 shadow-float">
+            <button type="button" onClick={onShow} className="tap min-w-0 flex-1 py-1 text-left" aria-label={`Show ${name}, ${n}`}>
+              <div className="truncate text-[12.5px] text-ink-3">
+                {name} · {n}
+              </div>
+              <div className="tnum truncate text-[18px] font-semibold text-ink">
+                {ready ? (
+                  <>
+                    {kgText(weight, bodyweight)} <span className="text-ink-3">×</span> {reps || "–"}
+                  </>
+                ) : (
+                  <span className="text-[15px] font-medium text-ink-2">Add weight and reps</span>
+                )}
+              </div>
+            </button>
+            <Button variant="accent" size="lg" className="h-12 shrink-0 px-5 text-[16px]" onClick={ready ? onLog : onShow}>
+              {ready ? (
+                <>
+                  <Check className="size-[18px]" strokeWidth={2.6} /> Log
+                </>
+              ) : (
+                "Open"
+              )}
+            </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -767,6 +876,7 @@ function ExerciseCard({
   const doneCount = block.sets.filter((s) => s.done).length;
   const allDone = block.sets.length > 0 && doneCount === block.sets.length;
   const isBodyweight = exercise?.type === "bodyweight";
+  const nudge = isBodyweight ? null : progressionFor(lastWorking, p?.repsMin ?? null, p?.repsMax ?? null);
   const meta = [p && `${p.sets} × ${repsLabel(p.repsMin, p.repsMax, p.reps)}`, p && `rest ${fmtRest(p.restSec)}`, basis].filter(Boolean);
   let working = 0;
 
@@ -835,6 +945,8 @@ function ExerciseCard({
               prev={prev}
               suggest={carry ?? prev}
               target={target}
+              repRange={s.warmup ? null : { min: p?.repsMin ?? null, max: p?.repsMax ?? null }}
+              nudge={!s.warmup && !carry && !s.done && s.weight === "" ? nudge : null}
               isBodyweight={isBodyweight}
               onChange={(patch) => onChange(s.id, patch)}
               onBlur={() => onBlurSet(s.id)}
@@ -902,7 +1014,7 @@ function SetRow({
   const filled = s.weight !== "" || s.reps !== "";
   const hasSuggest = suggest && (suggest.weightKg != null || suggest.reps != null);
   return (
-    <div>
+    <div id={`set-${s.id}`} className="scroll-mt-20 scroll-mb-44">
       <div
         className={cn(
           "grid min-h-14 grid-cols-[44px_1fr_48px] items-center rounded-[12px] transition-colors duration-300",
@@ -958,6 +1070,8 @@ function OpenSet({
   prev,
   suggest,
   target,
+  repRange,
+  nudge,
   isBodyweight,
   onChange,
   onBlur,
@@ -972,6 +1086,10 @@ function OpenSet({
   /** What the fields suggest: today's previous set, or else last session's. */
   suggest: PrevSet | null;
   target: string | null;
+  /** The prescribed rep range, for the rep choices. Null for warm-ups. */
+  repRange: { min: number | null; max: number | null } | null;
+  /** Last time topped the rep range: the step up to offer. */
+  nudge: { weightKg: number; reps: number; from: number } | null;
   isBodyweight: boolean;
   onChange: (patch: Partial<LSet>) => void;
   onBlur: () => void;
@@ -982,6 +1100,11 @@ function OpenSet({
   const reduce = useReducedMotion();
   const repsRef = useRef<HTMLInputElement>(null);
   const hasPrev = prev && (prev.weightKg != null || prev.reps != null);
+  // What Log would save for each field: what's typed, or else the suggestion.
+  const weightNow = parseNum(s.weight) ?? suggest?.weightKg ?? null;
+  const repsNow = parseNum(s.reps) ?? suggest?.reps ?? null;
+  const reps = repChoices(repsNow, repRange?.min ?? null, repRange?.max ?? null);
+  const setWeight = (kg: number) => onChange({ weight: String(Math.max(0, Math.round(kg * 100) / 100)) });
   return (
     <motion.div
       id={`set-${s.id}`}
@@ -1017,6 +1140,21 @@ function OpenSet({
           </button>
         )}
       </div>
+      {nudge && (
+        <button
+          type="button"
+          onClick={() => onChange({ weight: String(nudge.weightKg), reps: String(nudge.reps) })}
+          className="tap tnum mt-2 flex min-h-11 w-full items-center gap-2 rounded-[10px] bg-accent-soft px-3 text-left text-[13.5px] text-ink-2"
+        >
+          <ArrowUp className="size-4 shrink-0 text-accent" strokeWidth={2.4} />
+          <span className="min-w-0 flex-1">
+            You hit {nudge.from} on every set last time.{" "}
+            <span className="font-semibold text-accent">
+              Try {fmtSet(nudge)}
+            </span>
+          </span>
+        </button>
+      )}
       <div className="mt-2.5 grid grid-cols-2 gap-2">
         <SetStepper
           label={isBodyweight ? "Added kg" : "kg"}
@@ -1040,6 +1178,21 @@ function OpenSet({
           onChange={(v) => onChange({ reps: v })}
           onBlur={onBlur}
         />
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Change weight">
+          {[-5, -2.5, 2.5, 5].map((d) => (
+            <QuickChip key={d} onClick={() => setWeight((weightNow ?? 0) + d)} label={`${d > 0 ? "Add" : "Take off"} ${Math.abs(d)} kg`}>
+              {d > 0 ? "+" : "−"}
+              {Math.abs(d)}
+            </QuickChip>
+          ))}
+        </div>
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Reps">
+          {reps.map((r) => (
+            <QuickChip key={r} selected={repsNow === r} onClick={() => onChange({ reps: String(r) })} label={`${r} reps`}>
+              {r}
+            </QuickChip>
+          ))}
+        </div>
       </div>
       {s.done ? (
         <div className="mt-3 flex gap-2">
@@ -1056,6 +1209,24 @@ function OpenSet({
         </Button>
       )}
     </motion.div>
+  );
+}
+
+/** One-tap change under a stepper. */
+function QuickChip({ selected, onClick, label, children }: { selected?: boolean; onClick: () => void; label: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={selected}
+      className={cn(
+        "tap tnum h-11 min-w-0 touch-manipulation select-none rounded-[10px] text-[14px] font-medium",
+        selected ? "bg-accent text-accent-ink" : "bg-sunken text-ink-2 hover:text-ink",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
