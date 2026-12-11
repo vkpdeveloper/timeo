@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus } from "lucide-react";
+import { ArrowUp, Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus, Trophy } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
@@ -22,6 +22,7 @@ import {
   fmtVolume,
   progressionFor,
   repChoices,
+  volumeOf,
   type ExerciseOption,
 } from "@/lib/fitness-math";
 import { useWorkoutClock } from "../../_components/workout-clock";
@@ -29,6 +30,7 @@ import { draftKey, readDraft, type Draft } from "./draft";
 import { deleteSet, exerciseHistory, pauseWorkout, renameWorkout, resumeWorkout, saveSet, syncBlocks, type SetInput } from "./actions";
 import { ExerciseMenu, ExercisePicker, FinishSheet, SetMenu, type PR } from "./sheets";
 import { RestBar, useRestTimer } from "./rest";
+import { buzz, PRToast, type Moment } from "./celebrate";
 
 export type Prescription = {
   sets: number;
@@ -313,6 +315,36 @@ export function Logger({
     else schedule(setId);
   };
 
+  // ── records ──
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const clearMoment = useCallback(() => setMoment(null), []);
+  const momentSeq = useRef(0);
+
+  /** Celebrates a working set that beats the all-time best and anything earlier today. */
+  const checkRecord = (exerciseId: string, setId: string, weight: number | null, reps: number | null) => {
+    const h = history[exerciseId];
+    const e = epley(weight, reps);
+    if (e == null || weight == null || reps == null || h?.maxE1rm == null) return false;
+    let todayE = 0;
+    let todayW = 0;
+    for (const b of blocksRef.current) {
+      if (b.exerciseId !== exerciseId) continue;
+      for (const s of b.sets) {
+        if (s.id === setId || !s.done || s.warmup) continue;
+        todayE = Math.max(todayE, epley(parseNum(s.weight), parseNum(s.reps)) ?? 0);
+        todayW = Math.max(todayW, parseNum(s.weight) ?? 0);
+      }
+    }
+    if (e <= Math.max(h.maxE1rm, todayE) + 0.05) return false;
+    setMoment({
+      id: ++momentSeq.current,
+      name: exById.get(exerciseId)?.name ?? "Exercise",
+      set: fmtSet({ weightKg: weight, reps }),
+      detail: weight > Math.max(h.maxWeight ?? 0, todayW) ? "Heaviest yet" : "Best estimated 1RM",
+    });
+    return true;
+  };
+
   const toggleDone = (bi: number, si: number) => {
     const block = blocksRef.current[bi];
     const set = block.sets[si];
@@ -328,6 +360,9 @@ export function Logger({
     if (!set.weight && prev?.weightKg != null) patch.weight = String(prev.weightKg);
     if (!set.reps && prev?.reps != null) patch.reps = String(prev.reps);
     patchSet(set.id, patch, "now");
+    const record =
+      !editing && !set.warmup && checkRecord(block.exerciseId, set.id, parseNum(patch.weight ?? set.weight), parseNum(patch.reps ?? set.reps));
+    buzz(record ? [24, 40, 24, 40, 80] : 12);
     if (editing) return;
     const restSec = set.warmup ? 60 : (prescriptions[block.exerciseId]?.restSec ?? 90);
     rest.start(restSec);
@@ -434,7 +469,8 @@ export function Logger({
     let volume = 0;
     let undone = 0;
     let filled = 0;
-    const best = new Map<string, { e1rm: number; weight: number; reps: number }>();
+    const best = new Map<string, { e1rm: number; weight: number; reps: number; id: string }>();
+    const volByEx = new Map<string, number>();
     for (const b of blocks) {
       for (const s of b.sets) {
         if (!s.done) {
@@ -448,19 +484,24 @@ export function Logger({
         done++;
         const w = parseNum(s.weight);
         const r = parseNum(s.reps);
-        if (w != null && r != null) volume += w * r;
+        if (w != null && r != null) {
+          volume += w * r;
+          volByEx.set(b.exerciseId, (volByEx.get(b.exerciseId) ?? 0) + w * r);
+        }
         const e = epley(w, r);
         if (e != null && w != null && r != null) {
           const cur = best.get(b.exerciseId);
-          if (!cur || e > cur.e1rm) best.set(b.exerciseId, { e1rm: e, weight: w, reps: r });
+          if (!cur || e > cur.e1rm) best.set(b.exerciseId, { e1rm: e, weight: w, reps: r, id: s.id });
         }
       }
     }
     const prs: PR[] = [];
+    const prIds = new Set<string>();
     for (const [exId, b] of best) {
       const h = history[exId];
       if (!h || h.maxE1rm == null) continue;
       if (b.e1rm > h.maxE1rm + 0.05) {
+        prIds.add(b.id);
         prs.push({
           name: exById.get(exId)?.name ?? "Exercise",
           set: fmtSet({ weightKg: b.weight, reps: b.reps }),
@@ -468,7 +509,18 @@ export function Logger({
         });
       }
     }
-    return { done, total, volume: Math.round(volume), undone, filled, prs };
+    // Volume against last time, on the exercises done today that were also done then.
+    let nowVol = 0;
+    let lastVol = 0;
+    for (const [exId, v] of volByEx) {
+      const lastSets = history[exId]?.last?.sets;
+      const before = lastSets ? volumeOf(lastSets) : 0;
+      if (!before) continue;
+      nowVol += v;
+      lastVol += before;
+    }
+    const compare = lastVol > 0 ? { now: Math.round(nowVol), before: lastVol } : null;
+    return { done, total, volume: Math.round(volume), undone, filled, prs, prIds, compare };
   }, [blocks, history, exById]);
 
   const tintStyle = tint(color);
@@ -619,6 +671,7 @@ export function Logger({
             exercise={exById.get(b.exerciseId)}
             prescription={prescriptions[b.exerciseId]}
             history={history[b.exerciseId]}
+            prIds={summary.prIds}
             onOpen={(setId) => setFocus(setId)}
             onChange={(setId, patch) => patchSet(setId, patch)}
             onBlurSet={(setId) => timers.current.has(setId) && persist(setId)}
@@ -664,6 +717,7 @@ export function Logger({
       )}
 
       <RestBar rest={rest} next={nextLabel} />
+      <PRToast moment={moment} onDone={clearMoment} />
       {!editing && upNext && (
         <LogBar
           show={!upNextInView && !rest.active && !rest.finished}
@@ -733,6 +787,7 @@ export function Logger({
         filled={summary.filled}
         onKeepFilled={keepFilled}
         prs={summary.prs}
+        compare={summary.compare}
         defaultFeeling={log.feeling}
         defaultNotes={log.notes}
         flush={flushAll}
@@ -842,6 +897,7 @@ function ExerciseCard({
   exercise,
   prescription: p,
   history,
+  prIds,
   onOpen,
   onChange,
   onBlurSet,
@@ -860,6 +916,8 @@ function ExerciseCard({
   exercise?: ExerciseOption;
   prescription?: Prescription;
   history?: ExerciseHistory;
+  /** Sets that are new all-time bests. */
+  prIds: Set<string>;
   onOpen: (setId: string) => void;
   onChange: (setId: string, patch: Partial<LSet>) => void;
   onBlurSet: (setId: string) => void;
@@ -963,6 +1021,7 @@ function ExerciseCard({
               carried={!!carry}
               target={target}
               next={upNext === si}
+              pr={prIds.has(s.id)}
               isBodyweight={isBodyweight}
               onOpen={() => onOpen(s.id)}
               onToggle={() => onToggle(si)}
@@ -993,6 +1052,7 @@ function SetRow({
   carried,
   target,
   next,
+  pr,
   isBodyweight,
   onOpen,
   onToggle,
@@ -1006,6 +1066,7 @@ function SetRow({
   carried: boolean;
   target: string | null;
   next: boolean;
+  pr: boolean;
   isBodyweight: boolean;
   onOpen: () => void;
   onToggle: () => void;
@@ -1034,9 +1095,16 @@ function SetRow({
         </button>
         <button type="button" onClick={onOpen} className="tap flex h-14 min-w-0 items-center gap-2 px-1 text-left" aria-label={`Edit set ${label}`}>
           {filled ? (
-            <span className={cn("tnum truncate text-[17px] font-medium", s.done ? "text-ink" : "text-ink-2")}>
-              {kgText(s.weight, isBodyweight)} <span className="text-ink-3">×</span> {s.reps || "–"}
-            </span>
+            <>
+              <span className={cn("tnum truncate text-[17px] font-medium", s.done ? "text-ink" : "text-ink-2")}>
+                {kgText(s.weight, isBodyweight)} <span className="text-ink-3">×</span> {s.reps || "–"}
+              </span>
+              {pr && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-accent-ink">
+                  <Trophy className="size-3" strokeWidth={2.6} /> Best
+                </span>
+              )}
+            </>
           ) : hasSuggest ? (
             <span className="tnum truncate text-[15px] text-ink-3">
               {fmtSet(suggest)} {!carried && <span className="text-[13px]">last time</span>}
