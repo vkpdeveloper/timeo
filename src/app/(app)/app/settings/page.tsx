@@ -9,6 +9,7 @@ import { AppKbd } from "@/components/ui/kbd";
 import { PageHeader, Row, RowIcon, Section, Skeleton } from "@/components/ui/primitives";
 import { db, t } from "@/db";
 import { getAccent, getColorMode } from "@/lib/appearance";
+import { AI_MODEL_NAME } from "@/lib/ai/shared";
 import { requireUser } from "@/lib/auth";
 import pkg from "../../../../../package.json";
 import { AccentRow, AppearanceRow, DayHoursRow, DeleteAccountRow, NameRow, TimezoneRow } from "./settings-rows";
@@ -90,7 +91,7 @@ async function SettingsContent() {
         <AccentRow saved={savedAccent} />
         <Row href="/app/settings/notifications" icon={<Bell />} title="Notifications" value="This device" />
         <Row href="/app/settings/shortcuts" icon={<Keyboard />} title="Keyboard shortcuts" value={<AppKbd id="ask.open" size="xs" />} />
-        <Row icon={<Timi size={24} />} title="Assistant" value="DeepSeek V4.1 Flash" />
+        <Row href="/app/settings/ai" icon={<Timi size={24} />} title="Assistant" value={AI_MODEL_NAME} />
       </Section>
 
       <Section title="Data" card stagger>

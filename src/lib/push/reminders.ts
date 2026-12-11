@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, t } from "@/db";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import { getDailyRead } from "@/lib/coach";
 import { formatMin, nowMinIn, startOfWeek, todayIn, weekday } from "@/lib/dates";
 import { sendToUser } from "./send";

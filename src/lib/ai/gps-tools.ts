@@ -1,10 +1,10 @@
 import "server-only";
-import { tool } from "ai";
+import { tool } from "./define-tool";
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { db, t } from "@/db";
 import { GOAL_AREAS, GOAL_STATUSES, GOAL_TIERS, type AiAction } from "@/db/schema";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import type { ActionSink } from "./run";
 import { getGoalHealth, getPlanStrength } from "@/lib/coach";
 import { PALETTE } from "@/lib/colors";

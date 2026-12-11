@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { db, t } from "@/db";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import { getGoalHealth } from "@/lib/coach";
 import { addDays, diffDays, formatDuration, formatMin, nowMinIn, startOfWeek, WEEKDAY_SHORT } from "@/lib/dates";
 import { getActiveSeason, getSeasonGoals, seasonProgress } from "@/lib/queries";

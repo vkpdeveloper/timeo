@@ -4,15 +4,16 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db, t } from "@/db";
 import type { AiAction } from "@/db/schema";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import { addDays, formatLongDate, formatMin, nowMinIn, weekday, WEEKDAY_NAMES } from "@/lib/dates";
 import { getActiveSeason, seasonProgress } from "@/lib/queries";
 import { capacityLines, getCapacity } from "./capacity";
+import type { AppTool } from "./define-tool";
 import { buildGpsTools, gpsUndo } from "./gps-tools";
 import { activePlan, buildTools, dayOverview } from "./tools";
 
-// The stable part goes first so providers can cache it across requests.
-const PRIMER = `You are Timi, the assistant inside Timeo, a personal planner + gym app built on the GPS method. If asked your name, you are Timi.
+// The stable part goes first so Claude can cache it (with the tools) across requests.
+export const PRIMER = `You are Timi, the assistant inside Timeo, a personal planner + gym app built on the GPS method. If asked your name, you are Timi.
 
 HOW TIMEO WORKS (GPS = Goal, Plan, System)
 - Season: 12 weeks (84 days). One active season holds a few goals. Weekly capacity = hours/week the user can give goals.
@@ -57,7 +58,12 @@ The user has ADHD. Be extremely brief and plain.
 UNITS
 kg. Dumbbell weights are per hand; single-arm cable weights per arm; reps per set. "3x8 at 60" = 3 sets × 8 reps × 60 kg. "bench 60 for 8, 8, 6" = three sets at 60 kg. Convert lb to kg. Warm-ups only if said. The user is in India: estimate Indian home food sensibly (1 roti ≈ 100 kcal; 1 cup dal ≈ 180 kcal, 9g protein; 100g paneer ≈ 265 kcal, 18g protein).`;
 
+/** The system prompt as two blocks: PRIMER (cached) and the NOW snapshot, which changes every run. */
 export async function buildInstructions(user: CurrentUser, trainingNotes: string | null) {
+  return { primer: PRIMER, now: await buildNow(user, trainingNotes) };
+}
+
+async function buildNow(user: CurrentUser, trainingNotes: string | null) {
   const today = user.today;
   const [overview, season, plan, capacity] = await Promise.all([
     dayOverview(user, today),
@@ -73,9 +79,7 @@ export async function buildInstructions(user: CurrentUser, trainingNotes: string
     : [];
   const p = season ? seasonProgress(season, today) : null;
 
-  return `${PRIMER}
-
-NOW
+  return `NOW
 - ${WEEKDAY_NAMES[weekday(today)]} ${formatLongDate(today)} (${today}), ${formatMin(nowMinIn(user.timezone))}, ${user.timezone}. Yesterday ${addDays(today, -1)}. Weeks start Monday. Planner day ${formatMin(user.dayStartMin, true)}–${formatMin(user.dayEndMin, true)}.
 - Season: ${season && p ? `"${season.name}" day ${p.day}/${p.total} (week ${p.week}), ends ${season.endDate}, capacity ${season.weeklyCapacityHours}h/wk` : "none active"}.
 - Goals: ${goals.length ? goals.map((g) => `${g.title} (${g.tier}, ${g.hours}h/wk, ${g.status})`).join("; ") : "none"}.
@@ -100,16 +104,15 @@ export function buildAllTools(user: CurrentUser, actions: AiAction[]) {
       callLog.getStore()?.push(a);
     },
   };
-  const tools = { ...buildTools(user, sink), ...buildGpsTools(user, sink) };
-  for (const tl of Object.values(tools) as { execute?: (...args: never[]) => unknown }[]) {
+  const tools: Record<string, AppTool> = { ...buildTools(user, sink), ...buildGpsTools(user, sink) };
+  for (const tl of Object.values(tools)) {
     const run = tl.execute;
-    if (!run) continue;
-    tl.execute = (async (...args: never[]) => {
+    tl.execute = async (input) => {
       const mine: AiAction[] = [];
-      const out = await callLog.run(mine, () => run(...args));
+      const out = await callLog.run(mine, () => run(input));
       const saved = mine.filter((a) => a.label).map((a) => ({ label: a.label, icon: a.icon }));
       return saved.length && out && typeof out === "object" && !Array.isArray(out) ? { ...out, saved } : out;
-    }) as never;
+    };
   }
   return tools;
 }

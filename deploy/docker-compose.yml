@@ -1,0 +1,67 @@
+# Timeo server on one machine:  cd deploy && docker compose up -d --build
+# Settings go in deploy/server.env (copy server.env.example). The database stays on Turso.
+name: timeo
+
+x-server: &server
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: timeo-server
+  env_file: server.env
+  environment:
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *server
+    command: ["bun", "--preload", "./server/preload.ts", "server/api.ts"]
+    expose: ["8787"]
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:8787/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    <<: *server
+    command: ["bun", "--preload", "./server/preload.ts", "server/worker.ts"]
+    # Runs take up to 4 minutes; give them time to finish on deploys.
+    stop_grace_period: 5m
+
+  # Writes the recurring schedules into Redis, then exits. Re-runs on every `up`.
+  scheduler:
+    <<: *server
+    command: ["bun", "--preload", "./server/preload.ts", "server/scheduler.ts"]
+    restart: on-failure
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      TIMEO_API_HOST: ${TIMEO_API_HOST:-api.timeo.ordinity.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  redis:
+  caddy-data:
+  caddy-config:

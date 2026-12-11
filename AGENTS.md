@@ -18,10 +18,18 @@ Mobile UX comes first; desktop must work but is secondary.
 - Next.js 16 App Router with **Cache Components** on (`cacheComponents: true`). Read
   `node_modules/next/dist/docs/` before using an API you are unsure about.
 - Drizzle ORM on Turso/libSQL. Schema: `src/db/schema.ts`. Client: `import { db, t } from "@/db"`.
-  Change schema → `npm run db:generate` → `npm run db:migrate`. Never hand-edit `drizzle/`.
+  Change schema → `bun run db:generate` → `bun run db:migrate`. Never hand-edit `drizzle/`.
+- Package manager: Bun (`bun install`, `bun add`, `bun.lock`). Don't add a package-lock.json.
 - Tailwind v4, tokens in `src/app/globals.css` (`bg-surface`, `text-ink-2`, `border-line`, `bg-tint`, …).
-- AI: Vercel AI SDK against OpenCode Go (`src/lib/ai`). Assistant messages run in the background
-  (`/api/assistant/runs` + `after()`), are stored in `ai_commands` as history, and notify via Web Push.
+- AI: Claude Haiku 5.5 at medium effort through `@anthropic-ai/sdk` (`src/lib/ai`). Never add another
+  model SDK. Tools are zod schemas made with `tool()` from `src/lib/ai/define-tool.ts`; `claude.ts` turns
+  them into Anthropic tools. The tool loop is in `background.ts`. Runs are stored in `ai_commands` and
+  notify via Web Push. With `TIMEO_API_URL` set they run on the Timeo server's worker; without it, in
+  the Next app via `after()`. The `ai` package is kept only for UI types in `components/ai-elements`.
+- Timeo server: `server/` (Bun, Hono, BullMQ on Redis), deployed with `deploy/`. It imports `src/` code,
+  so code it uses must not import `next/*` or React: use `@/lib/session` (not `@/lib/auth`) for users.
+- Users' Claude keys (`user_ai_keys`) are sealed with AES-256-GCM and only ever opened on the server.
+  Never return a key, log it, or put it in an export; apps get `last4` only.
 - Email: Resend (`src/lib/email.ts`), from `updates@ordinity.com`. `RESEND_API_KEY` is server only; links use
   `APP_URL` (https://timeo.ordinity.com), never request headers. Password reset links last 10 minutes, single use.
 - Offline/speed: `public/sw.js` serves IndexedDB page snapshots (stale-while-revalidate) and caches

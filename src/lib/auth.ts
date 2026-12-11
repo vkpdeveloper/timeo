@@ -1,12 +1,14 @@
 import "server-only";
-import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
 import { db, t } from "@/db";
-import { todayIn } from "@/lib/dates";
+import { hashToken, SESSION_COOKIE, userFromToken, type CurrentUser } from "@/lib/session";
+
+export { SESSION_COOKIE, type CurrentUser };
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -14,7 +16,6 @@ const scrypt = promisify(scryptCb) as (
   keylen: number,
 ) => Promise<Buffer>;
 
-export const SESSION_COOKIE = "timeo_session";
 const SESSION_DAYS = 60;
 
 export async function hashPassword(password: string): Promise<string> {
@@ -39,8 +40,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const actual = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length);
   return timingSafeEqual(expected, actual);
 }
-
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
@@ -94,45 +93,13 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE);
 }
 
-export type CurrentUser = {
-  id: string;
-  name: string;
-  email: string;
-  timezone: string;
-  dayStartMin: number;
-  dayEndMin: number;
-  today: string;
-};
-
 /** The signed-in user, or null. Deduplicated per request. */
-export const getUser = cache(async (): Promise<CurrentUser | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  const row = await db
-    .select({
-      id: t.users.id,
-      name: t.users.name,
-      email: t.users.email,
-      timezone: t.users.timezone,
-      dayStartMin: t.users.dayStartMin,
-      dayEndMin: t.users.dayEndMin,
-      expiresAt: t.sessions.expiresAt,
-    })
-    .from(t.sessions)
-    .innerJoin(t.users, eq(t.users.id, t.sessions.userId))
-    .where(eq(t.sessions.id, hashToken(token)))
-    .get();
-  if (!row || row.expiresAt < Date.now()) return null;
-  return {
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    timezone: row.timezone,
-    dayStartMin: row.dayStartMin,
-    dayEndMin: row.dayEndMin,
-    today: todayIn(row.timezone),
-  };
-});
+export const getUser = cache(async (): Promise<CurrentUser | null> => userFromToken(await sessionToken()));
+
+/** The raw session token from the cookie, for calls to the Timeo server on the user's behalf. */
+export async function sessionToken(): Promise<string | null> {
+  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
 
 /** Use in pages and server actions: redirects to /login when signed out. */
 export async function requireUser(): Promise<CurrentUser> {

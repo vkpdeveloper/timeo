@@ -46,7 +46,7 @@ function discover(): OwnedTable[] {
 let cached: OwnedTable[] | null = null;
 export const ownedTables = () => (cached ??= discover());
 
-/** Every row the user owns, keyed by table name. Sessions and the password hash are left out. */
+/** Every row the user owns, keyed by table name. Sessions, the password hash and the encrypted AI key are left out. */
 export async function exportUserData(userId: string) {
   const user = await db
     .select({
@@ -66,7 +66,7 @@ export async function exportUserData(userId: string) {
     .get();
   const tables: Record<string, unknown[]> = {};
   for (const o of ownedTables()) {
-    if (o.name === "sessions") continue;
+    if (o.name === "sessions" || o.name === "user_ai_keys") continue;
     tables[o.name] = await db.select().from(o.table).where(o.where(userId));
   }
   return { app: "Timeo", exportedAt: new Date().toISOString(), user, tables };

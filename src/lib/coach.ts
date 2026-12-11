@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { db, t } from "@/db";
 import type { Goal, Milestone } from "@/db/schema";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import { addDays, diffDays, formatDuration, nowMinIn, startOfWeek } from "@/lib/dates";
 import { getActiveSeason, getSeasonGoals } from "@/lib/queries";
 

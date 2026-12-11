@@ -1,10 +1,10 @@
 import "server-only";
-import { tool } from "ai";
+import { tool } from "./define-tool";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, t } from "@/db";
 import type { AiAction } from "@/db/schema";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser } from "@/lib/session";
 import type { ActionSink } from "./run";
 import { addDays, formatMin, isValidISODate, parseTime, weekday } from "@/lib/dates";
 import { trainedMs } from "@/lib/fitness-math";

@@ -14,7 +14,7 @@ nutrition tracker built in. Installable as an app on iPhone and Android.
 | **Focus** | Full-screen focus timer against a block, task or goal. Rates focus and energy after; computes a focus quality score. |
 | **Fitness** | Weekly split, routines with rep ranges, a one-handed set logger with rest timer and last-session numbers, history, PRs, estimated 1RM, body weight, diet plans (plus a plan library), meals and water. **Program presets**: load a whole split in one tap, or save your own. JSON import for existing training logs. |
 | **Review** | Evening reflection, weekly review per goal (builds each goal's trajectory), focus chart and energy report. |
-| **Timi (AI)** | Timi, a GPS-aware assistant (shadcn AI Elements, streaming). It creates seasons, goals, milestones and weekly steps, plans your week into time blocks, protects time, edits your gym split, and logs workouts, meals, water, weight and reflections, each reply undoable. Answers questions about your data in a line. Type or speak. |
+| **Timi (AI)** | Timi, a GPS-aware assistant on Claude Haiku 5.5. It creates seasons, goals, milestones and weekly steps, plans your week into time blocks, protects time, edits your gym split, and logs workouts, meals, water, weight and reflections, each reply undoable. Answers questions about your data in a line. Type or speak. |
 
 The coach (statuses, drift reasons, plan strength, protect-time suggestions) is deterministic. AI is
 only used by the assistant (`/assistant`, `src/app/api/assistant`, `src/lib/ai`).
@@ -23,16 +23,18 @@ only used by the assistant (`/assistant`, `src/app/api/assistant`, `src/lib/ai`)
 
 - Next.js 16 (App Router, Cache Components, Server Actions), React 19, Tailwind CSS 4
 - Drizzle ORM on Turso (libSQL)
-- Vercel AI SDK + shadcn AI Elements against OpenCode Go/Zen (model and reasoning effort are picked in Settings → AI; default Claude Haiku 5.5)
+- Claude Haiku 5.5 (medium effort) through the official Anthropic SDK (`@anthropic-ai/sdk`); shadcn AI Elements for the chat UI
+- The Timeo server (`server/`): Bun, Hono and BullMQ on Redis, for background runs, schedules and users' own Claude keys
+- Bun as the package manager (`bun.lock`)
 - PWA: web manifest, icons, service worker with offline fallback
 
 ## Run locally
 
 ```bash
-npm install
+bun install
 cp .env.example .env.local   # fill in the values
-npm run db:migrate           # applies drizzle/ migrations to your Turso database
-npm run dev
+bun run db:migrate           # applies drizzle/ migrations to your Turso database
+bun run dev
 ```
 
 Open http://localhost:3000, create an account, and the Pull A / Push A / Pull B / Push B / Legs
@@ -44,7 +46,8 @@ program is loaded for you. Switch programs any time in Fitness → Programs.
 | --- | --- |
 | `TURSO_DATABASE_URL` | `libsql://…` database URL |
 | `TURSO_AUTH_TOKEN` | Turso auth token |
-| `OPENCODE_API_KEY` | OpenCode Go (or Zen) key for the assistant. Optional; the rest of the app works without it. |
+| `ANTHROPIC_API_KEY` | Claude key for Timi when it runs on Vercel (no `TIMEO_API_URL`). Optional; the rest of the app works without it. |
+| `TIMEO_API_URL` | The Timeo server, e.g. `https://api.timeo.ordinity.com`. When set, Timi runs on the server and users can add their own Claude key. |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push public key (`npx web-push generate-vapid-keys`) |
 | `VAPID_PRIVATE_KEY` | Web Push private key |
 | `VAPID_SUBJECT` | `mailto:` contact for the push service |
@@ -72,6 +75,48 @@ water) are sent by `/api/cron/notify`, which needs to be called every ~5 minutes
 
 Assistant messages run in the background and push "Done" when the app isn't open.
 
+With the Timeo server running, its scheduler sends the same reminders every 5 minutes, so the
+Cloudflare cron can be turned off once the server is up. Running both for a while is safe: each
+reminder is logged in `notification_log` and sent once.
+
+## The Timeo server
+
+`server/` is a Bun service that shares `src/` with the Next app and talks to the same Turso database.
+It runs as three processes from one image:
+
+| Process | What it does |
+| --- | --- |
+| `api` (`server/api.ts`) | Hono HTTP API: start and read Timi runs, save, check and remove a user's Claude key. Auth is the user's session token (bearer from the Next app, or the session cookie). |
+| `worker` (`server/worker.ts`) | BullMQ worker: runs Timi (the Claude tool loop in `src/lib/ai/background.ts`), reminders, and marks dead runs. |
+| `scheduler` (`server/scheduler.ts`) | Writes the recurring schedules into Redis (reminders every 5 minutes, dead runs every minute), then exits. |
+
+Run it locally (needs Redis):
+
+```bash
+REDIS_URL=redis://localhost:6379 bun run server:api
+REDIS_URL=redis://localhost:6379 bun run server:worker
+REDIS_URL=redis://localhost:6379 bun run server:scheduler
+```
+
+Deploy on your own machine with Docker Compose (api, worker, scheduler, Redis and Caddy for HTTPS):
+
+```bash
+cd deploy
+cp server.env.example server.env   # fill in the values
+docker compose up -d --build
+```
+
+Point an A record for `api.timeo.ordinity.com` at the machine, then set `TIMEO_API_URL` on Vercel.
+
+### Users' own Claude keys
+
+Settings → Assistant lets each user add their own Claude API key. The key goes to the server once,
+is checked with Claude, then stored encrypted with AES-256-GCM (`src/lib/ai/keys.ts`) under
+`AI_KEY_ENCRYPTION_KEY`, with the user id bound in. Only the server can decrypt it, only to call
+Claude, and no response ever includes it: apps see the last 4 characters. Runs on a user's own key
+get higher hourly and daily caps; users without one use the app's key (`AI_APP_KEY_FALLBACK=off`
+turns that off).
+
 ### Speed and offline
 
 - Functions run in Mumbai (`vercel.json` → `regions: ["bom1"]`), next to the Turso database.
@@ -86,19 +131,20 @@ Assistant messages run in the background and push "Done" when the app isn't open
 Schema lives in `src/db/schema.ts`. After changing it:
 
 ```bash
-npm run db:generate   # writes a new SQL migration to drizzle/
-npm run db:migrate    # applies it
+bun run db:generate   # writes a new SQL migration to drizzle/
+bun run db:migrate    # applies it
 ```
 
 ## Deploy (Vercel)
 
 1. Import the GitHub repo in Vercel (framework preset: Next.js).
-2. Add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `OPENCODE_API_KEY` as environment variables.
+2. Add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `TIMEO_API_URL` (or `ANTHROPIC_API_KEY` to run
+   Timi on Vercel without the server) as environment variables.
 3. Deploy. Migrations are already applied to the database; run `npm run db:migrate` locally after
-   future schema changes.
+   future schema changes (`bun run db:migrate`).
 
-AI commands can take up to ~2 minutes on high reasoning effort; the app segment sets
-`maxDuration = 120`.
+Without the Timeo server, a Timi run can take up to 4 minutes; `/api/assistant/runs` sets
+`maxDuration = 300`.
 
 ## Install
 

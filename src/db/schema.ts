@@ -627,6 +627,21 @@ export const pushSubscriptions = sqliteTable(
   (t) => [index("push_subs_user_idx").on(t.userId)],
 );
 
+// A user's own Claude API key, encrypted with AES-256-GCM on the Timeo server
+// (AI_KEY_ENCRYPTION_KEY). Only the server decrypts it; apps see last4 only.
+export const userAiKeys = sqliteTable("user_ai_keys", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: ["anthropic"] }).notNull().default("anthropic"),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  last4: text("last4").notNull(),
+  verifiedAt: integer("verified_at", { mode: "number" }),
+  createdAt: createdAt(),
+});
+
 // Dedupe: each reminder (e.g. "block:<id>", "morning:2026-10-17") is sent once.
 export const notificationLog = sqliteTable(
   "notification_log",
@@ -681,6 +696,7 @@ export type AiPart =
 
 export type User = typeof users.$inferSelect;
 export type AiCommand = typeof aiCommands.$inferSelect;
+export type UserAiKey = typeof userAiKeys.$inferSelect;
 export type UserTheme = typeof userThemes.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type Season = typeof seasons.$inferSelect;

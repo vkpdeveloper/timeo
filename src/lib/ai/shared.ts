@@ -1,27 +1,12 @@
 // Client-safe AI types and labels.
 
-/**
- * The only model Timi runs on (OpenCode Go), for every user and feature.
- * Fixed by the server owner; the users.ai_model column is ignored.
- */
-export const DEFAULT_AI_MODEL = "deepseek-v4.1-flash";
-export const AI_MODEL_NAME = "DeepSeek V4.1 Flash";
-/** Fixed reasoning effort. The model accepts low / high / max; low keeps tool loops fast. */
-export const DEFAULT_AI_EFFORT: Effort = "low";
+/** Timi runs on Claude Haiku 5.5 through the Anthropic API, for every user and feature. */
+export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
+export const AI_MODEL_NAME = "Claude Haiku 5.5";
+/** Reasoning effort for every run. Medium is Haiku 5.5's own default. */
+export const DEFAULT_AI_EFFORT: Effort = "medium";
 
-export type Protocol = "chat" | "responses" | "anthropic" | "google";
-export type Effort = "auto" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-
-export type CatalogModel = {
-  id: string;
-  name: string;
-  /** Always "go": included in the OpenCode Go plan */
-  tier: "go";
-  protocol: Protocol;
-  /** Efforts the model accepts. ["auto"] means it has no reasoning control. */
-  efforts: Effort[];
-  context: number | null;
-};
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** What a write tool returns alongside its own result: the rows it saved. */
 export type SavedItem = { label: string; icon?: string };
@@ -39,4 +24,11 @@ export type AssistantRun = {
   model: string;
   ms: number | null;
   createdAt: number;
+};
+
+/** The signed-in user's own Claude key, as apps see it. The key itself never leaves the server. */
+export type AiKeyStatus = {
+  hasKey: boolean;
+  last4: string | null;
+  verifiedAt: number | null;
 };
