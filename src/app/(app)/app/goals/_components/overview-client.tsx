@@ -116,3 +116,17 @@ export function AddGoalRow({ endDateLabel }: { endDateLabel: string }) {
     </>
   );
 }
+
+/** The empty state's one action: opens the new goal sheet. */
+export function NewGoalButton({ endDateLabel }: { endDateLabel: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="accent" onClick={() => setOpen(true)}>
+        <Plus className="size-4" strokeWidth={2.4} />
+        New goal
+      </Button>
+      <GoalSheet open={open} onClose={() => setOpen(false)} endDateLabel={endDateLabel} />
+    </>
+  );
+}

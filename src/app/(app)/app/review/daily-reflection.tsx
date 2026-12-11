@@ -118,6 +118,12 @@ export function DailyReflection({
   return (
     <form
       className="card card-list overflow-hidden"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.repeat && !pending) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
@@ -159,7 +165,16 @@ export function DailyReflection({
         )}
         <div className="flex gap-2">
           {saved && (
-            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setMood(saved.mood ?? null);
+                setEnergy(saved.energy ?? null);
+                setError(null);
+                setEditing(false);
+              }}
+            >
               Cancel
             </Button>
           )}
