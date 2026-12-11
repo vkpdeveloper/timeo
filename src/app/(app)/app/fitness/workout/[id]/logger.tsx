@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus } from "lucide-react";
-import { motion } from "motion/react";
+import { ArrowUp, Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus, Trophy } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle } from "@/components/ui/controls";
 import { LinearProgress } from "@/components/ui/live";
@@ -20,6 +20,9 @@ import {
   fmtRest,
   fmtSet,
   fmtVolume,
+  progressionFor,
+  repChoices,
+  volumeOf,
   type ExerciseOption,
 } from "@/lib/fitness-math";
 import { useWorkoutClock } from "../../_components/workout-clock";
@@ -27,6 +30,7 @@ import { draftKey, readDraft, type Draft } from "./draft";
 import { deleteSet, exerciseHistory, pauseWorkout, renameWorkout, resumeWorkout, saveSet, syncBlocks, type SetInput } from "./actions";
 import { ExerciseMenu, ExercisePicker, FinishSheet, SetMenu, type PR } from "./sheets";
 import { RestBar, useRestTimer } from "./rest";
+import { buzz, PRToast, type Moment } from "./celebrate";
 
 export type Prescription = {
   sets: number;
@@ -311,6 +315,36 @@ export function Logger({
     else schedule(setId);
   };
 
+  // ── records ──
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const clearMoment = useCallback(() => setMoment(null), []);
+  const momentSeq = useRef(0);
+
+  /** Celebrates a working set that beats the all-time best and anything earlier today. */
+  const checkRecord = (exerciseId: string, setId: string, weight: number | null, reps: number | null) => {
+    const h = history[exerciseId];
+    const e = epley(weight, reps);
+    if (e == null || weight == null || reps == null || h?.maxE1rm == null) return false;
+    let todayE = 0;
+    let todayW = 0;
+    for (const b of blocksRef.current) {
+      if (b.exerciseId !== exerciseId) continue;
+      for (const s of b.sets) {
+        if (s.id === setId || !s.done || s.warmup) continue;
+        todayE = Math.max(todayE, epley(parseNum(s.weight), parseNum(s.reps)) ?? 0);
+        todayW = Math.max(todayW, parseNum(s.weight) ?? 0);
+      }
+    }
+    if (e <= Math.max(h.maxE1rm, todayE) + 0.05) return false;
+    setMoment({
+      id: ++momentSeq.current,
+      name: exById.get(exerciseId)?.name ?? "Exercise",
+      set: fmtSet({ weightKg: weight, reps }),
+      detail: weight > Math.max(h.maxWeight ?? 0, todayW) ? "Heaviest yet" : "Best estimated 1RM",
+    });
+    return true;
+  };
+
   const toggleDone = (bi: number, si: number) => {
     const block = blocksRef.current[bi];
     const set = block.sets[si];
@@ -326,6 +360,9 @@ export function Logger({
     if (!set.weight && prev?.weightKg != null) patch.weight = String(prev.weightKg);
     if (!set.reps && prev?.reps != null) patch.reps = String(prev.reps);
     patchSet(set.id, patch, "now");
+    const record =
+      !editing && !set.warmup && checkRecord(block.exerciseId, set.id, parseNum(patch.weight ?? set.weight), parseNum(patch.reps ?? set.reps));
+    buzz(record ? [24, 40, 24, 40, 80] : 12);
     if (editing) return;
     const restSec = set.warmup ? 60 : (prescriptions[block.exerciseId]?.restSec ?? 90);
     rest.start(restSec);
@@ -432,7 +469,8 @@ export function Logger({
     let volume = 0;
     let undone = 0;
     let filled = 0;
-    const best = new Map<string, { e1rm: number; weight: number; reps: number }>();
+    const best = new Map<string, { e1rm: number; weight: number; reps: number; id: string }>();
+    const volByEx = new Map<string, number>();
     for (const b of blocks) {
       for (const s of b.sets) {
         if (!s.done) {
@@ -446,19 +484,24 @@ export function Logger({
         done++;
         const w = parseNum(s.weight);
         const r = parseNum(s.reps);
-        if (w != null && r != null) volume += w * r;
+        if (w != null && r != null) {
+          volume += w * r;
+          volByEx.set(b.exerciseId, (volByEx.get(b.exerciseId) ?? 0) + w * r);
+        }
         const e = epley(w, r);
         if (e != null && w != null && r != null) {
           const cur = best.get(b.exerciseId);
-          if (!cur || e > cur.e1rm) best.set(b.exerciseId, { e1rm: e, weight: w, reps: r });
+          if (!cur || e > cur.e1rm) best.set(b.exerciseId, { e1rm: e, weight: w, reps: r, id: s.id });
         }
       }
     }
     const prs: PR[] = [];
+    const prIds = new Set<string>();
     for (const [exId, b] of best) {
       const h = history[exId];
       if (!h || h.maxE1rm == null) continue;
       if (b.e1rm > h.maxE1rm + 0.05) {
+        prIds.add(b.id);
         prs.push({
           name: exById.get(exId)?.name ?? "Exercise",
           set: fmtSet({ weightKg: b.weight, reps: b.reps }),
@@ -466,7 +509,18 @@ export function Logger({
         });
       }
     }
-    return { done, total, volume: Math.round(volume), undone, filled, prs };
+    // Volume against last time, on the exercises done today that were also done then.
+    let nowVol = 0;
+    let lastVol = 0;
+    for (const [exId, v] of volByEx) {
+      const lastSets = history[exId]?.last?.sets;
+      const before = lastSets ? volumeOf(lastSets) : 0;
+      if (!before) continue;
+      nowVol += v;
+      lastVol += before;
+    }
+    const compare = lastVol > 0 ? { now: Math.round(nowVol), before: lastVol } : null;
+    return { done, total, volume: Math.round(volume), undone, filled, prs, prIds, compare };
   }, [blocks, history, exById]);
 
   const tintStyle = tint(color);
@@ -490,6 +544,33 @@ export function Logger({
     if (!ticked) return;
     document.getElementById(`set-${upNextId}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
   }, [upNextId, editing, reduce]);
+
+  // The log bar shows while the next set is off screen.
+  const [upNextInView, setUpNextInView] = useState(true);
+  useEffect(() => {
+    if (editing || !upNextId || typeof IntersectionObserver === "undefined") return;
+    const el = document.getElementById(`set-${upNextId}`);
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setUpNextInView(e.isIntersecting), {
+      rootMargin: "-72px 0px -96px 0px",
+      threshold: 0.5,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [upNextId, openSet, editing]);
+
+  const logUpNext = () => {
+    if (!upNext) return;
+    setFocus(null);
+    toggleDone(upNext.bi, upNext.si);
+  };
+  const showUpNext = () => {
+    if (!upNextId) return;
+    setFocus(upNextId);
+    requestAnimationFrame(() =>
+      document.getElementById(`set-${upNextId}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" }),
+    );
+  };
 
   return (
     <div style={tintStyle} className="pb-44">
@@ -590,6 +671,7 @@ export function Logger({
             exercise={exById.get(b.exerciseId)}
             prescription={prescriptions[b.exerciseId]}
             history={history[b.exerciseId]}
+            prIds={summary.prIds}
             onOpen={(setId) => setFocus(setId)}
             onChange={(setId, patch) => patchSet(setId, patch)}
             onBlurSet={(setId) => timers.current.has(setId) && persist(setId)}
@@ -635,6 +717,19 @@ export function Logger({
       )}
 
       <RestBar rest={rest} next={nextLabel} />
+      <PRToast moment={moment} onDone={clearMoment} />
+      {!editing && upNext && (
+        <LogBar
+          show={!upNextInView && !rest.active && !rest.finished}
+          block={blocks[upNext.bi]}
+          si={upNext.si}
+          name={exById.get(blocks[upNext.bi].exerciseId)?.name ?? "Exercise"}
+          bodyweight={exById.get(blocks[upNext.bi].exerciseId)?.type === "bodyweight"}
+          last={history[blocks[upNext.bi].exerciseId]?.last?.sets}
+          onLog={logUpNext}
+          onShow={showUpNext}
+        />
+      )}
 
       <ExercisePicker
         open={picker != null}
@@ -692,12 +787,81 @@ export function Logger({
         filled={summary.filled}
         onKeepFilled={keepFilled}
         prs={summary.prs}
+        compare={summary.compare}
         defaultFeeling={log.feeling}
         defaultNotes={log.notes}
         flush={flushAll}
         color={color}
       />
     </div>
+  );
+}
+
+/** Bottom bar for the set to do next, when it has scrolled away: what it will save and one Log button. */
+function LogBar({
+  show,
+  block,
+  si,
+  name,
+  bodyweight,
+  last,
+  onLog,
+  onShow,
+}: {
+  show: boolean;
+  block: Block;
+  si: number;
+  name: string;
+  bodyweight: boolean;
+  last: PrevSet[] | undefined;
+  onLog: () => void;
+  onShow: () => void;
+}) {
+  const reduce = useReducedMotion();
+  const s = block.sets[si];
+  const suggest = suggestFor(block, si, last);
+  const weight = s.weight || (suggest?.weightKg != null ? String(suggest.weightKg) : "");
+  const reps = s.reps || (suggest?.reps != null ? String(suggest.reps) : "");
+  const ready = weight !== "" || reps !== "";
+  const n = s.warmup ? "Warm-up" : `Set ${block.sets.slice(0, si + 1).filter((x) => !x.warmup).length}`;
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div
+          initial={reduce ? { opacity: 0 } : { y: 96, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={reduce ? { opacity: 0 } : { y: 96, opacity: 0 }}
+          transition={springs.sheet}
+          className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,var(--safe-bottom))] lg:left-[84px]"
+        >
+          <div className="mx-auto flex max-w-[620px] items-center gap-2 rounded-[20px] border border-line-strong bg-surface p-2 pl-4 shadow-float">
+            <button type="button" onClick={onShow} className="tap min-w-0 flex-1 py-1 text-left" aria-label={`Show ${name}, ${n}`}>
+              <div className="truncate text-[12.5px] text-ink-3">
+                {name} · {n}
+              </div>
+              <div className="tnum truncate text-[18px] font-semibold text-ink">
+                {ready ? (
+                  <>
+                    {kgText(weight, bodyweight)} <span className="text-ink-3">×</span> {reps || "–"}
+                  </>
+                ) : (
+                  <span className="text-[15px] font-medium text-ink-2">Add weight and reps</span>
+                )}
+              </div>
+            </button>
+            <Button variant="accent" size="lg" className="h-12 shrink-0 px-5 text-[16px]" onClick={ready ? onLog : onShow}>
+              {ready ? (
+                <>
+                  <Check className="size-[18px]" strokeWidth={2.6} /> Log
+                </>
+              ) : (
+                "Open"
+              )}
+            </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -733,6 +897,7 @@ function ExerciseCard({
   exercise,
   prescription: p,
   history,
+  prIds,
   onOpen,
   onChange,
   onBlurSet,
@@ -751,6 +916,8 @@ function ExerciseCard({
   exercise?: ExerciseOption;
   prescription?: Prescription;
   history?: ExerciseHistory;
+  /** Sets that are new all-time bests. */
+  prIds: Set<string>;
   onOpen: (setId: string) => void;
   onChange: (setId: string, patch: Partial<LSet>) => void;
   onBlurSet: (setId: string) => void;
@@ -767,6 +934,7 @@ function ExerciseCard({
   const doneCount = block.sets.filter((s) => s.done).length;
   const allDone = block.sets.length > 0 && doneCount === block.sets.length;
   const isBodyweight = exercise?.type === "bodyweight";
+  const nudge = isBodyweight ? null : progressionFor(lastWorking, p?.repsMin ?? null, p?.repsMax ?? null);
   const meta = [p && `${p.sets} × ${repsLabel(p.repsMin, p.repsMax, p.reps)}`, p && `rest ${fmtRest(p.restSec)}`, basis].filter(Boolean);
   let working = 0;
 
@@ -835,6 +1003,8 @@ function ExerciseCard({
               prev={prev}
               suggest={carry ?? prev}
               target={target}
+              repRange={s.warmup ? null : { min: p?.repsMin ?? null, max: p?.repsMax ?? null }}
+              nudge={!s.warmup && !carry && !s.done && s.weight === "" ? nudge : null}
               isBodyweight={isBodyweight}
               onChange={(patch) => onChange(s.id, patch)}
               onBlur={() => onBlurSet(s.id)}
@@ -851,6 +1021,7 @@ function ExerciseCard({
               carried={!!carry}
               target={target}
               next={upNext === si}
+              pr={prIds.has(s.id)}
               isBodyweight={isBodyweight}
               onOpen={() => onOpen(s.id)}
               onToggle={() => onToggle(si)}
@@ -881,6 +1052,7 @@ function SetRow({
   carried,
   target,
   next,
+  pr,
   isBodyweight,
   onOpen,
   onToggle,
@@ -894,6 +1066,7 @@ function SetRow({
   carried: boolean;
   target: string | null;
   next: boolean;
+  pr: boolean;
   isBodyweight: boolean;
   onOpen: () => void;
   onToggle: () => void;
@@ -902,7 +1075,7 @@ function SetRow({
   const filled = s.weight !== "" || s.reps !== "";
   const hasSuggest = suggest && (suggest.weightKg != null || suggest.reps != null);
   return (
-    <div>
+    <div id={`set-${s.id}`} className="scroll-mt-20 scroll-mb-44">
       <div
         className={cn(
           "grid min-h-14 grid-cols-[44px_1fr_48px] items-center rounded-[12px] transition-colors duration-300",
@@ -922,9 +1095,16 @@ function SetRow({
         </button>
         <button type="button" onClick={onOpen} className="tap flex h-14 min-w-0 items-center gap-2 px-1 text-left" aria-label={`Edit set ${label}`}>
           {filled ? (
-            <span className={cn("tnum truncate text-[17px] font-medium", s.done ? "text-ink" : "text-ink-2")}>
-              {kgText(s.weight, isBodyweight)} <span className="text-ink-3">×</span> {s.reps || "–"}
-            </span>
+            <>
+              <span className={cn("tnum truncate text-[17px] font-medium", s.done ? "text-ink" : "text-ink-2")}>
+                {kgText(s.weight, isBodyweight)} <span className="text-ink-3">×</span> {s.reps || "–"}
+              </span>
+              {pr && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-accent-ink">
+                  <Trophy className="size-3" strokeWidth={2.6} /> Best
+                </span>
+              )}
+            </>
           ) : hasSuggest ? (
             <span className="tnum truncate text-[15px] text-ink-3">
               {fmtSet(suggest)} {!carried && <span className="text-[13px]">last time</span>}
@@ -958,6 +1138,8 @@ function OpenSet({
   prev,
   suggest,
   target,
+  repRange,
+  nudge,
   isBodyweight,
   onChange,
   onBlur,
@@ -972,6 +1154,10 @@ function OpenSet({
   /** What the fields suggest: today's previous set, or else last session's. */
   suggest: PrevSet | null;
   target: string | null;
+  /** The prescribed rep range, for the rep choices. Null for warm-ups. */
+  repRange: { min: number | null; max: number | null } | null;
+  /** Last time topped the rep range: the step up to offer. */
+  nudge: { weightKg: number; reps: number; from: number } | null;
   isBodyweight: boolean;
   onChange: (patch: Partial<LSet>) => void;
   onBlur: () => void;
@@ -982,6 +1168,11 @@ function OpenSet({
   const reduce = useReducedMotion();
   const repsRef = useRef<HTMLInputElement>(null);
   const hasPrev = prev && (prev.weightKg != null || prev.reps != null);
+  // What Log would save for each field: what's typed, or else the suggestion.
+  const weightNow = parseNum(s.weight) ?? suggest?.weightKg ?? null;
+  const repsNow = parseNum(s.reps) ?? suggest?.reps ?? null;
+  const reps = repChoices(repsNow, repRange?.min ?? null, repRange?.max ?? null);
+  const setWeight = (kg: number) => onChange({ weight: String(Math.max(0, Math.round(kg * 100) / 100)) });
   return (
     <motion.div
       id={`set-${s.id}`}
@@ -1017,6 +1208,21 @@ function OpenSet({
           </button>
         )}
       </div>
+      {nudge && (
+        <button
+          type="button"
+          onClick={() => onChange({ weight: String(nudge.weightKg), reps: String(nudge.reps) })}
+          className="tap tnum mt-2 flex min-h-11 w-full items-center gap-2 rounded-[10px] bg-accent-soft px-3 text-left text-[13.5px] text-ink-2"
+        >
+          <ArrowUp className="size-4 shrink-0 text-accent" strokeWidth={2.4} />
+          <span className="min-w-0 flex-1">
+            You hit {nudge.from} on every set last time.{" "}
+            <span className="font-semibold text-accent">
+              Try {fmtSet(nudge)}
+            </span>
+          </span>
+        </button>
+      )}
       <div className="mt-2.5 grid grid-cols-2 gap-2">
         <SetStepper
           label={isBodyweight ? "Added kg" : "kg"}
@@ -1040,6 +1246,21 @@ function OpenSet({
           onChange={(v) => onChange({ reps: v })}
           onBlur={onBlur}
         />
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Change weight">
+          {[-5, -2.5, 2.5, 5].map((d) => (
+            <QuickChip key={d} onClick={() => setWeight((weightNow ?? 0) + d)} label={`${d > 0 ? "Add" : "Take off"} ${Math.abs(d)} kg`}>
+              {d > 0 ? "+" : "−"}
+              {Math.abs(d)}
+            </QuickChip>
+          ))}
+        </div>
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Reps">
+          {reps.map((r) => (
+            <QuickChip key={r} selected={repsNow === r} onClick={() => onChange({ reps: String(r) })} label={`${r} reps`}>
+              {r}
+            </QuickChip>
+          ))}
+        </div>
       </div>
       {s.done ? (
         <div className="mt-3 flex gap-2">
@@ -1056,6 +1277,24 @@ function OpenSet({
         </Button>
       )}
     </motion.div>
+  );
+}
+
+/** One-tap change under a stepper. */
+function QuickChip({ selected, onClick, label, children }: { selected?: boolean; onClick: () => void; label: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={selected}
+      className={cn(
+        "tap tnum h-11 min-w-0 touch-manipulation select-none rounded-[10px] text-[14px] font-medium",
+        selected ? "bg-accent text-accent-ink" : "bg-sunken text-ink-2 hover:text-ink",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

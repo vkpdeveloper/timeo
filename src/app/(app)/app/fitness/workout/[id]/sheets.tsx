@@ -16,6 +16,7 @@ import { ConfirmDelete } from "../../_components/confirm-delete";
 import { isNextSignal } from "../../_components/day-actions";
 import { discardWorkout, finishWorkout } from "./actions";
 import { clearDraft } from "./draft";
+import { Burst } from "./celebrate";
 import type { LSet } from "./logger";
 
 export { ExercisePicker } from "../../_components/exercise-picker";
@@ -188,6 +189,7 @@ export function FinishSheet({
   filled,
   onKeepFilled,
   prs,
+  compare,
   defaultFeeling,
   defaultNotes,
   flush,
@@ -206,6 +208,8 @@ export function FinishSheet({
   filled: number;
   onKeepFilled: () => void;
   prs: PR[];
+  /** Volume today and last time, on the exercises both sessions share. */
+  compare: { now: number; before: number } | null;
   defaultFeeling: number | null;
   defaultNotes: string | null;
   flush: () => Promise<void>;
@@ -261,12 +265,20 @@ export function FinishSheet({
         <Stat label="working sets" value={<CountUp value={workingSets} />} />
         <Stat label="volume" value={volume ? fmtVolume(volume) : "—"} />
       </StatStrip>
-      <p className="mt-2 px-1 text-[12px] text-ink-3">Volume counts sets with known weight, as logged.</p>
+      {compare && !editing ? (
+        <VolumeCompare now={compare.now} before={compare.before} />
+      ) : (
+        <p className="mt-2 px-1 text-[12px] text-ink-3">Volume counts sets with known weight, as logged.</p>
+      )}
 
       {prs.length > 0 && (
-        <div className="mt-4 animate-pop rounded-[16px] bg-accent-soft p-3.5">
+        <div className="relative mt-4 animate-pop rounded-[16px] bg-accent-soft p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-accent">
-            <Trophy className="size-4" /> {prs.length === 1 ? "New best" : `${prs.length} new bests`}
+            <span className="relative grid place-items-center">
+              <Trophy className="size-4" />
+              {open && <Burst seed={prs.length} count={12} />}
+            </span>{" "}
+            {prs.length === 1 ? "New best" : `${prs.length} new bests`}
           </div>
           <ul className="flex flex-col gap-1.5">
             {prs.map((p) => (
@@ -336,5 +348,19 @@ export function FinishSheet({
         {discarding ? "Discarding…" : confirmDiscard ? "Tap again to delete this workout" : editing ? "Delete session" : "Discard workout"}
       </button>
     </Sheet>
+  );
+}
+
+/** "+8% volume vs last time" on the exercises both sessions share. */
+function VolumeCompare({ now, before }: { now: number; before: number }) {
+  const pct = Math.round(((now - before) / before) * 100);
+  const up = pct > 0;
+  return (
+    <p className="tnum mt-2 px-1 text-[13px] text-ink-3">
+      <span className={cn("font-semibold", up ? "text-accent" : "text-ink-2")}>
+        {pct === 0 ? "Same volume" : `${up ? "+" : "−"}${Math.abs(pct)}% volume`}
+      </span>{" "}
+      vs last time on these exercises ({fmtVolume(before)} then).
+    </p>
   );
 }

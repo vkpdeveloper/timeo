@@ -49,12 +49,42 @@ function chime(ctx: AudioContext | null) {
   } catch {}
 }
 
+/**
+ * Asks the server to push "Rest over" in case the phone is locked by then.
+ * Only when this device already allows notifications; failures are ignored,
+ * since the on-screen timer and chime still work.
+ */
+function restPush(body: { logId: string; token: string; sec: number } | { logId: string; cancel: true }) {
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+    void fetch("/api/push/rest", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      keepalive: true,
+      body: JSON.stringify(body),
+    }).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function useRestTimer(logId: string) {
   const [state, setState] = useState<RestState>(null);
   const [now, setNow] = useState(() => Date.now());
   const [finished, setFinished] = useState(false);
   const buzzed = useRef(false);
   const audio = useRef<AudioContext | null>(null);
+  const pushed = useRef(false);
+  const schedulePush = (sec: number) => {
+    pushed.current = restPush({ logId, token: crypto.randomUUID(), sec }) || pushed.current;
+  };
+  const cancelPush = useCallback(() => {
+    if (!pushed.current) return;
+    pushed.current = false;
+    restPush({ logId, cancel: true });
+  }, [logId]);
 
   // Runs inside the tap that starts a rest, which is what lets the chime play later.
   const ensureAudio = () => {
@@ -82,6 +112,8 @@ export function useRestTimer(logId: string) {
   useEffect(() => {
     if (!state || remaining > 0 || buzzed.current) return;
     buzzed.current = true;
+    // On screen, the page chimes; the push is only for a locked phone.
+    if (document.visibilityState === "visible") cancelPush();
     // only chime when it ends while the screen is open, not when coming back much later
     if (Date.now() - state.end < 10_000) chime(audio.current);
     try {
@@ -92,7 +124,7 @@ export function useRestTimer(logId: string) {
       setState(null);
       setFinished(true);
     });
-  }, [remaining, state, logId]);
+  }, [remaining, state, logId, cancelPush]);
 
   useEffect(() => {
     const a = audio;
@@ -150,10 +182,18 @@ export function useRestTimer(logId: string) {
     start: (sec: number) => {
       ensureAudio();
       set({ end: Date.now() + sec * 1000, total: sec });
+      schedulePush(sec);
     },
-    adjust: (delta: number) =>
-      state && set({ end: Math.max(Date.now() + 1000, state.end + delta * 1000), total: Math.max(1, state.total + delta) }),
-    skip: () => set(null),
+    adjust: (delta: number) => {
+      if (!state) return;
+      const end = Math.max(Date.now() + 1000, state.end + delta * 1000);
+      set({ end, total: Math.max(1, state.total + delta) });
+      schedulePush(Math.round((end - Date.now()) / 1000));
+    },
+    skip: () => {
+      set(null);
+      cancelPush();
+    },
     dismiss: () => setFinished(false),
   };
 }
