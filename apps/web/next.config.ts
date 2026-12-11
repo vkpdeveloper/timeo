@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   // @timeo/core and @timeo/db ship TypeScript source, compiled here.
   transpilePackages: ["@timeo/core", "@timeo/db"],
   outputFileTracingRoot: repoRoot,
+  // Self-contained server for the Docker image (apps/web/Dockerfile).
+  output: "standalone",
   // The app moved under /app (the landing page took "/"). Old links, shortcuts and sent notifications still land.
   async redirects() {
     return [
