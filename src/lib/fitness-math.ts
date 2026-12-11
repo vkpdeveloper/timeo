@@ -140,3 +140,37 @@ export type ExerciseOption = {
 
 /** "2:00", "90s" style rest label */
 export const fmtRest = (sec: number) => (sec % 60 === 0 ? `${sec / 60}:00` : sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
+
+/**
+ * Double progression: when every working set last time reached the top of the
+ * rep range at one weight, the next session goes up a step and back to the
+ * bottom of the range. Null when that isn't clearly the case.
+ */
+export function progressionFor(
+  lastSets: SetLike[],
+  repsMin: number | null,
+  repsMax: number | null,
+): { weightKg: number; reps: number; from: number } | null {
+  if (repsMax == null) return null;
+  const working = lastSets.filter((s) => !s.warmup && s.weightKg != null && s.reps != null);
+  if (!working.length) return null;
+  const top = Math.max(...working.map((s) => s.weightKg as number));
+  if (top <= 0) return null;
+  const atTop = working.filter((s) => s.weightKg === top);
+  if (!atTop.every((s) => (s.reps as number) >= repsMax)) return null;
+  const step = top < 10 ? 1 : 2.5;
+  return { weightKg: Math.round((top + step) * 100) / 100, reps: repsMin ?? repsMax, from: repsMax };
+}
+
+/** Four rep counts to offer as one-tap choices, around `anchor` and inside the target range. */
+export function repChoices(anchor: number | null, repsMin: number | null, repsMax: number | null): number[] {
+  const lo = repsMin ?? (repsMax != null ? Math.max(1, repsMax - 3) : null);
+  const hi = repsMax ?? (repsMin != null ? repsMin + 3 : null);
+  const a = anchor ?? hi ?? 8;
+  let start = Math.max(1, a - 1);
+  if (lo != null && hi != null) {
+    const width = hi - lo + 1;
+    start = width >= 4 ? Math.min(Math.max(start, lo), hi - 3) : Math.max(1, lo - Math.floor((4 - width) / 2));
+  }
+  return [start, start + 1, start + 2, start + 3];
+}
