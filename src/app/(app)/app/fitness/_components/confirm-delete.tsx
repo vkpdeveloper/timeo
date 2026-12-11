@@ -4,8 +4,20 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 
-/** A trash button that asks first: the first tap shows "Delete?", the second deletes. Resets after 3.5s. */
-export function ConfirmDelete({ label, onDelete, className }: { label: string; onDelete: () => void; className?: string }) {
+/** A trash button that asks first: the first tap shows "Delete?", the second deletes. Resets after 3.5s. `large` is 48px. */
+export function ConfirmDelete({
+  label,
+  onDelete,
+  className,
+  large,
+  disabled,
+}: {
+  label: string;
+  onDelete: () => void;
+  className?: string;
+  large?: boolean;
+  disabled?: boolean;
+}) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -16,10 +28,12 @@ export function ConfirmDelete({ label, onDelete, className }: { label: string; o
     <button
       type="button"
       aria-label={armed ? `Confirm: ${label}` : label}
+      disabled={disabled}
       onClick={() => (armed ? onDelete() : setArmed(true))}
       className={cn(
-        "tap grid h-11 shrink-0 place-items-center rounded-[12px] text-ink-3 hover:text-ink",
-        armed ? "border border-line-strong px-3 text-[13.5px] font-medium text-ink" : "w-11",
+        "tap grid shrink-0 place-items-center rounded-[12px] text-ink-3 hover:text-ink disabled:opacity-35",
+        large ? "h-12" : "h-11",
+        armed ? "border border-line-strong px-3 text-[13.5px] font-medium text-ink" : large ? "w-12 border border-line-strong" : "w-11",
         className,
       )}
     >

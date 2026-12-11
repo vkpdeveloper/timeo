@@ -65,7 +65,7 @@ export function Importer() {
           }}
           placeholder="Paste JSON here"
           spellCheck={false}
-          className="border-0 bg-transparent px-1.5 !text-[14px] leading-relaxed focus:bg-transparent focus:shadow-none"
+          className="border-0 bg-transparent px-1.5 leading-relaxed focus:bg-transparent focus:shadow-none"
         />
         <div className="flex items-center justify-between gap-2 border-t border-line px-1 pt-3">
           <button

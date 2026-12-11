@@ -25,16 +25,38 @@ function useAction(fn: (fd: FormData) => Promise<unknown>, done: () => void) {
         await fn(fd);
         done();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "That didn't save. Try again.");
+        setError(e instanceof Error ? e.message : SAVE_ERROR);
       }
     },
   };
 }
 
-export function ErrorNote({ error }: { error: string | null }) {
+export const SAVE_ERROR = "That didn't save. Try again.";
+
+/** Next's redirect/notFound signals travel as errors with a NEXT_ digest; let them through. */
+export function isNextSignal(e: unknown) {
+  return !!e && typeof e === "object" && "digest" in e && typeof e.digest === "string" && e.digest.startsWith("NEXT_");
+}
+
+/** Runs an action inside a transition and keeps a short note when it fails. */
+export function useActionError() {
+  const [error, setError] = useState<string | null>(null);
+  const attempt = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      if (isNextSignal(e)) throw e;
+      setError(SAVE_ERROR);
+    }
+  };
+  return { error, attempt, clear: () => setError(null) };
+}
+
+export function ErrorNote({ error, className }: { error: string | null; className?: string }) {
   if (!error) return null;
   return (
-    <p role="alert" className="mb-3 flex items-start gap-2 text-[13.5px] leading-snug font-medium text-bad">
+    <p role="alert" className={cn("flex items-start gap-2 text-[13.5px] leading-snug font-medium text-bad", className ?? "mb-3")}>
       <CircleAlert className="mt-px size-4 shrink-0" />
       {error}
     </p>
@@ -164,15 +186,19 @@ export function MarkDaySheet({
 
 export function UndoMarkButton({ logId }: { logId: string }) {
   const [pending, start] = useTransition();
+  const { error, attempt } = useActionError();
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      loading={pending}
-      onClick={() => start(() => clearDayMark(logId))}
-    >
-      Undo
-    </Button>
+    <div className="flex flex-col items-center">
+      <Button
+        variant="ghost"
+        size="sm"
+        loading={pending}
+        onClick={() => start(() => attempt(() => clearDayMark(logId)))}
+      >
+        Undo
+      </Button>
+      <ErrorNote error={error} className="mt-1" />
+    </div>
   );
 }
 
@@ -181,9 +207,10 @@ export function StartOtherButton({ routines, date, label = "Other routine" }: { 
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [which, setWhich] = useState<string | null>(null);
+  const { error, attempt } = useActionError();
   const go = (id: string | null) => {
     setWhich(id ?? "empty");
-    start(() => startWorkout(id, date));
+    start(() => attempt(() => startWorkout(id, date)));
   };
   return (
     <>
@@ -214,6 +241,7 @@ export function StartOtherButton({ routines, date, label = "Other routine" }: { 
               />
             ))}
           </CardList>
+          <ErrorNote error={error} className="mt-3" />
           <Button variant="outline" size="lg" className="mt-3" disabled={pending} onClick={() => go(null)}>
             <Plus className="size-4" />
             {pending && which === "empty" ? "Starting…" : "Empty workout"}
