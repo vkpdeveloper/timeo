@@ -225,6 +225,8 @@ export function FocusApp({
               setResult(r);
             }}
             onDiscard={() => setRun(null)}
+            // ended early: back to the timer, paused where it stopped
+            onResume={() => setRun({ ...run, pausedAt: run.endedAt, endedAt: null })}
           />
         </Screen>
       ) : (
@@ -262,14 +264,14 @@ function Screen({ wide, children }: { wide?: boolean; children: ReactNode }) {
   );
 }
 
-function TopBar({ onClose, children }: { onClose?: () => void; children?: ReactNode }) {
+function TopBar({ onClose, closeLabel = "Close", children }: { onClose?: () => void; closeLabel?: string; children?: ReactNode }) {
   return (
     <div className="relative z-10 flex h-12 shrink-0 items-center justify-between">
       {onClose ? (
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close"
+          aria-label={closeLabel}
           className="tap -ml-2 grid size-11 place-items-center rounded-full text-ink-2 hover:bg-sunken hover:text-ink"
         >
           <X className="size-5" strokeWidth={2} />
@@ -400,6 +402,8 @@ function SetupView({
       }
     });
   };
+
+  useHotkeys([{ hotkey: appHotkeys["focus.start"], callback: begin, options: { enabled: !pending } }]);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -742,7 +746,7 @@ function RunningView({
 
   return (
     <div className="flex flex-1 flex-col">
-      <TopBar onClose={onClose}>
+      <TopBar onClose={onClose} closeLabel="Leave timer running">
         <span className="flex h-8 items-center gap-2 text-[13px] font-medium text-ink-3" aria-live="polite">
           <span className={cn("size-1.5 rounded-full transition-colors", paused ? "bg-ink-3" : "bg-accent")} />
           {paused ? "Paused" : "Focusing"}
@@ -826,11 +830,13 @@ function FinishView({
   timezone,
   onSaved,
   onDiscard,
+  onResume,
 }: {
   run: Run;
   timezone: string;
   onSaved: (r: Result) => void;
   onDiscard: () => void;
+  onResume: () => void;
 }) {
   const focusedMin = Math.round(focusedMs(run, run.endedAt ?? run.startedAt) / 60_000);
   const [rating, setRating] = useState<number | null>(null);
@@ -840,6 +846,7 @@ function FinishView({
   const [noteOpen, setNoteOpen] = useState(false);
   const [markDone, setMarkDone] = useState(!!run.blockId && focusedMin >= run.plannedMin * 0.6);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pending, start] = useTransition();
   const color = run.color ? colorVar(run.color) : "var(--accent)";
   const preview = focusQuality({ focusedMin, plannedMin: run.plannedMin, rating, pauses: run.pauses });
@@ -874,9 +881,34 @@ function FinishView({
       onDiscard();
     });
 
+  // "Discard?" waits for a second tap, then quietly resets
+  useEffect(() => {
+    if (!confirmDiscard) return;
+    const t = setTimeout(() => setConfirmDiscard(false), 3500);
+    return () => clearTimeout(t);
+  }, [confirmDiscard]);
+
+  useHotkeys([
+    { hotkey: appHotkeys["focus.start"], callback: save, options: { enabled: rating != null && !pending } },
+    // 1 to 5 rate, like tapping the numbers
+    ...(["[Digit1]", "[Digit2]", "[Digit3]", "[Digit4]", "[Digit5]"] as const).map((hotkey, i) => ({ hotkey, callback: () => setRating(i + 1) })),
+  ]);
+
   return (
     <div className="flex flex-1 flex-col">
-      <TopBar />
+      <TopBar>
+        {!run.completed && (
+          <button
+            type="button"
+            onClick={onResume}
+            disabled={pending}
+            className="tap -mr-2 inline-flex h-11 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium text-ink-2 hover:bg-sunken hover:text-ink"
+          >
+            <Play className="size-3.5 fill-current" />
+            Resume
+          </button>
+        )}
+      </TopBar>
 
       <header className="flex flex-col items-center pt-2 text-center">
         <Completion />
@@ -989,11 +1021,14 @@ function FinishView({
         </Button>
         <button
           type="button"
-          onClick={discard}
+          onClick={() => (confirmDiscard ? discard() : setConfirmDiscard(true))}
           disabled={pending}
-          className="tap mx-auto mt-1 flex h-11 items-center px-4 text-[14px] font-medium text-ink-3 hover:text-ink-2"
+          className={cn(
+            "tap mx-auto mt-1 flex h-11 items-center rounded-full px-4 text-[14px] font-medium",
+            confirmDiscard ? "border border-line-strong text-ink" : "text-ink-3 hover:text-ink-2",
+          )}
         >
-          Discard session
+          {confirmDiscard ? "Discard? Tap again" : "Discard session"}
         </button>
       </div>
     </div>
