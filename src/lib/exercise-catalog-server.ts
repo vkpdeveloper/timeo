@@ -12,6 +12,18 @@ const ALIASES: Record<string, string> = {
   "incline dumbbell chest press": "incline-dumbbell-press",
   "alternating hammer curl": "alternate-hammer-curl",
   "overhead cable triceps extension": "cable-rope-overhead-triceps-extension",
+  "low-to-high cable fly": "low-cable-crossover",
+  "rope triceps pushdown": "triceps-pushdown-rope-attachment",
+  "cable triceps extension": "triceps-pushdown",
+  "chest-supported row": "dumbbell-incline-row",
+  "reverse pec deck": "reverse-machine-flyes",
+  "neutral-grip lat pulldown": "v-bar-pulldown",
+  "dumbbell lateral raise": "side-lateral-raise",
+  "standing calf raise": "standing-calf-raises",
+  "dumbbell romanian deadlift": "stiff-legged-dumbbell-deadlift",
+  "bulgarian split squat": "split-squat-with-dumbbells",
+  "lying leg curl": "lying-leg-curls",
+  "hip abduction": "thigh-abductor",
 };
 const byName = new Map<string, string>([
   ...CATALOG.map((e) => [key(e.name), e.id] as const),
