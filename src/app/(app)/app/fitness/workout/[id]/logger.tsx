@@ -849,7 +849,7 @@ function LogBar({
                 )}
               </div>
             </button>
-            <Button variant="accent" size="lg" className="h-12 shrink-0 px-5 text-[16px]" onClick={ready ? onLog : onShow}>
+            <Button variant="accent" size="lg" className="h-12 w-auto! shrink-0 px-5 text-[16px]" onClick={ready ? onLog : onShow}>
               {ready ? (
                 <>
                   <Check className="size-[18px]" strokeWidth={2.6} /> Log
