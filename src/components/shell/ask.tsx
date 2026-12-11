@@ -127,7 +127,7 @@ function search(query: string) {
 export function AskHost() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(null);
-  const [ctx, setCtx] = useState<{ today: string; goals: GoalOption[] } | null>(null);
+  const [ctx, setCtx] = useState<{ today: string; timezone: string; goals: GoalOption[] } | null>(null);
   const [, start] = useTransition();
   const [water, setWater] = useState<WaterState>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
