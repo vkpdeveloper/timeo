@@ -1,0 +1,10 @@
+**/node_modules
+**/.next
+**/.env*
+**/*.tsbuildinfo
+server.env
+.git
+apps/web/public
+apps/web/src
+apps/web/characters
+cron
