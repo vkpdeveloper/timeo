@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ChevronUp, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Play, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { useOptimistic, useState, useTransition } from "react";
 import { Button, SubmitButton } from "@/components/ui/button";
@@ -14,7 +14,8 @@ import { colorVar, tint } from "@/lib/colors";
 import { repsLabel } from "@/lib/fitness-library";
 import { fmtRest, type ExerciseOption } from "@/lib/fitness-math";
 import { startWorkout } from "../../actions";
-import { ErrorNote } from "../../_components/day-actions";
+import { ConfirmDelete } from "../../_components/confirm-delete";
+import { ErrorNote, useActionError } from "../../_components/day-actions";
 import { ExercisePicker } from "../../_components/exercise-picker";
 import {
   addRoutineExercise,
@@ -73,12 +74,16 @@ export function RoutineEditor({
   const [editing, setEditing] = useState<Item | null>(null);
   const [starting, startTransition] = useTransition();
   const totalSets = list.reduce((a, i) => a + i.sets, 0);
+  const { error, attempt } = useActionError();
+  const startError = useActionError();
 
   const run = (op: Op, fn: () => Promise<unknown>) =>
-    start(async () => {
-      apply(op);
-      await fn();
-    });
+    start(() =>
+      attempt(async () => {
+        apply(op);
+        await fn();
+      }),
+    );
 
   return (
     <div className="pb-2" style={tint(routine.color)}>
@@ -102,12 +107,14 @@ export function RoutineEditor({
           className="mt-5 h-[52px] text-[16.5px]"
           loading={starting}
           disabled={!list.length}
-          onClick={() => startTransition(() => startWorkout(routine.id))}
+          onClick={() => startTransition(() => startError.attempt(() => startWorkout(routine.id)))}
         >
           <Play className="size-4 fill-current" /> Start workout
         </Button>
+        {startError.error && <ErrorNote error="That didn't start. Try again." className="mt-2" />}
       </header>
 
+      <ErrorNote error={error} />
       <Section title="Exercises" hint="Tap one to change its sets, reps and rest." card>
         {list.map((it, i) => (
           <motion.div key={it.id} layout transition={springs.smooth} className="flex items-center">
@@ -278,7 +285,7 @@ function ItemSheet({
                   type="button"
                   onClick={() => setRest(r)}
                   className={cn(
-                    "tap tnum h-10 rounded-full px-3.5 text-[14px] font-medium",
+                    "tap tnum h-11 rounded-full px-3.5 text-[14px] font-medium",
                     rest === r ? "bg-ink text-bg" : "bg-sunken text-ink-2",
                   )}
                 >
@@ -298,20 +305,15 @@ function ItemSheet({
           </label>
           <ErrorNote error={error} />
           <div className="flex gap-2.5">
-            <Button
-              type="button"
-              variant="danger"
-              size="icon"
-              className="size-12 rounded-[12px]"
-              aria-label="Remove from routine"
+            <ConfirmDelete
+              label="Remove from routine"
+              large
               disabled={temp}
-              onClick={() => {
+              onDelete={() => {
                 onRemove(item.id);
                 onClose();
               }}
-            >
-              <Trash2 className="size-[18px]" />
-            </Button>
+            />
             <Button
               type="button"
               variant="outline"

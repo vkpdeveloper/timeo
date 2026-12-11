@@ -4,6 +4,7 @@ import { ChevronLeft, Loader2, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/ui/button";
 import { Field, Input, PillPicker, Segmented } from "@/components/ui/controls";
+import { useHasKeyboard } from "@/components/ui/kbd";
 import { Sheet } from "@/components/ui/sheet";
 import { searchCatalog } from "@/lib/exercise-catalog";
 import { MUSCLES, muscleLabel, type ExerciseOption, type Muscle } from "@/lib/fitness-math";
@@ -30,6 +31,8 @@ export function ExercisePicker({
   const [muscle, setMuscle] = useState<string>("all");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Jump into search only where a keyboard is at hand; on phones it would cover the list.
+  const hasKeyboard = useHasKeyboard();
 
   const list = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -74,7 +77,7 @@ export function ExercisePicker({
           <button
             type="button"
             onClick={() => setCreating(false)}
-            className="tap mb-3 -ml-1 inline-flex items-center gap-0.5 text-[14px] font-medium text-ink-2"
+            className="tap mb-3 -ml-1 inline-flex h-11 items-center gap-0.5 text-[14px] font-medium text-ink-2"
           >
             <ChevronLeft className="size-4" /> Library
           </button>
@@ -125,7 +128,13 @@ export function ExercisePicker({
           <div className="sticky top-0 z-10 -mx-5 bg-surface px-5 pb-3">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search exercises" className="pl-10" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search exercises"
+                className="pl-10"
+                autoFocus={hasKeyboard}
+              />
             </div>
             <MuscleChips value={muscle} onChange={setMuscle} className="-mx-5 mt-3 px-5" />
           </div>

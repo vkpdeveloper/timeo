@@ -10,7 +10,7 @@ import type { DietPlan, DietPlanMeal } from "@/db/schema";
 import { toTimeInput } from "@/lib/dates";
 import { GOAL_LABEL } from "@/lib/diet-library";
 import { sumMacros } from "@/lib/fitness-math";
-import { ErrorNote } from "../../../_components/day-actions";
+import { ErrorNote, useActionError } from "../../../_components/day-actions";
 import {
   deactivatePlan,
   deletePlan,
@@ -41,6 +41,7 @@ export function PlanEditor({ plan, meals, isNew }: { plan: DietPlan; meals: Diet
   const [details, setDetails] = useState(isNew);
   const [meal, setMeal] = useState<DietPlanMeal | "new" | null>(null);
   const [pending, start] = useTransition();
+  const { error, attempt } = useActionError();
   const sum = sumMacros(meals);
   const mismatch =
     meals.length > 0 &&
@@ -78,8 +79,8 @@ export function PlanEditor({ plan, meals, isNew }: { plan: DietPlan; meals: Diet
         <button
           type="button"
           disabled={pending}
-          onClick={() => start(() => syncPlanTotals(plan.id))}
-          className="tap mt-2 w-full rounded-[12px] px-4 py-2 text-left text-[13px] font-medium text-ink-2"
+          onClick={() => start(() => attempt(() => syncPlanTotals(plan.id)))}
+          className="tap mt-2 min-h-11 w-full rounded-[12px] px-4 py-2 text-left text-[13px] font-medium text-ink-2"
         >
           Meals add up differently. Use meal totals as targets.
         </button>
@@ -119,11 +120,12 @@ export function PlanEditor({ plan, meals, isNew }: { plan: DietPlan; meals: Diet
       </div>
 
       <div className="mt-8 flex flex-col gap-2">
+        <ErrorNote error={error} className="px-1" />
         <Button
           variant={plan.active ? "secondary" : "primary"}
           size="lg"
           loading={pending}
-          onClick={() => start(() => (plan.active ? deactivatePlan(plan.id) : setActivePlan(plan.id)))}
+          onClick={() => start(() => attempt(() => (plan.active ? deactivatePlan(plan.id) : setActivePlan(plan.id))))}
         >
           {plan.active ? "Stop using this plan" : "Use this plan"}
         </Button>

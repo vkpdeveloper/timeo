@@ -6,6 +6,7 @@ import { addWater } from "@/actions/health";
 import { RowIcon } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { Bar } from "./charts";
+import { ErrorNote, useActionError } from "./day-actions";
 
 const fmtL = (ml: number) => String(Math.round(ml / 100) / 10);
 
@@ -16,11 +17,14 @@ const fmtL = (ml: number) => String(Math.round(ml / 100) / 10);
 export function WaterCard({ ml, targetMl, day, card = false }: { ml: number; targetMl: number; day: string; card?: boolean }) {
   const [value, add] = useOptimistic(ml, (v, d: number) => Math.max(0, v + d));
   const [, start] = useTransition();
+  const { error, attempt } = useActionError();
   const bump = (d: number) =>
-    start(async () => {
-      add(d);
-      await addWater(d, day);
-    });
+    start(() =>
+      attempt(async () => {
+        add(d);
+        await addWater(d, day);
+      }),
+    );
   const left = Math.max(0, targetMl - value);
   return (
     <div className={cn("px-4 py-3", card && "card")}>
@@ -60,6 +64,7 @@ export function WaterCard({ ml, targetMl, day, card = false }: { ml: number; tar
         </button>
       </div>
       <Bar value={value / Math.max(1, targetMl)} color="var(--c-sky)" height={4} className="mt-2.5" delay={0.15} />
+      <ErrorNote error={error} className="mt-2" />
     </div>
   );
 }

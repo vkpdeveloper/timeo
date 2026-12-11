@@ -3,7 +3,7 @@
 import { Check, ChevronLeft, CircleAlert, Ellipsis, History as HistoryIcon, MessageSquare, Minus, Pause, Play, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle } from "@/components/ui/controls";
 import { LinearProgress } from "@/components/ui/live";
@@ -110,6 +110,20 @@ function prevFor(block: Block, setIdx: number, last: PrevSet[] | undefined): Pre
   if (!pool.length) return null;
   return pool[Math.min(nth, pool.length - 1)];
 }
+
+/** The nearest earlier set of the same kind in this block that is ticked and has numbers: what this set most likely repeats. */
+function carryFor(block: Block, setIdx: number): PrevSet | null {
+  const set = block.sets[setIdx];
+  for (let i = setIdx - 1; i >= 0; i--) {
+    const s = block.sets[i];
+    if (s.warmup !== set.warmup || !s.done || (s.weight === "" && s.reps === "")) continue;
+    return { weightKg: parseNum(s.weight), reps: parseNum(s.reps), warmup: s.warmup, note: null };
+  }
+  return null;
+}
+
+/** What a set suggests before it is typed: today's previous set, or else last session's. */
+const suggestFor = (block: Block, setIdx: number, last: PrevSet[] | undefined) => carryFor(block, setIdx) ?? prevFor(block, setIdx, last);
 
 export function Logger({
   log,
@@ -300,16 +314,28 @@ export function Logger({
   const toggleDone = (bi: number, si: number) => {
     const block = blocksRef.current[bi];
     const set = block.sets[si];
-    if (set.done) return patchSet(set.id, { done: false }, "now");
-    const prev = prevFor(block, si, history[block.exerciseId]?.last?.sets);
-    // Ticking marks it done, always. Empty fields take last session's values when
-    // there are some; nothing is invented.
+    if (set.done) {
+      // Unticking: the rest that tick started no longer applies.
+      if (rest.active) rest.skip();
+      return patchSet(set.id, { done: false }, "now");
+    }
+    const prev = suggestFor(block, si, history[block.exerciseId]?.last?.sets);
+    // Ticking marks it done, always. Empty fields take the previous set's values
+    // from today, or else last session's; nothing is invented.
     const patch: Partial<LSet> = { done: true };
     if (!set.weight && prev?.weightKg != null) patch.weight = String(prev.weightKg);
     if (!set.reps && prev?.reps != null) patch.reps = String(prev.reps);
     patchSet(set.id, patch, "now");
+    if (editing) return;
     const restSec = set.warmup ? 60 : (prescriptions[block.exerciseId]?.restSec ?? 90);
     rest.start(restSec);
+  };
+
+  /** Ticks every unticked set that has numbers typed, so finishing keeps them. */
+  const keepFilled = () => {
+    for (const b of blocksRef.current) {
+      for (const s of b.sets) if (!s.done && (s.weight !== "" || s.reps !== "")) patchSet(s.id, { done: true }, "now");
+    }
   };
 
   const addSet = (bi: number) => {
@@ -405,11 +431,13 @@ export function Logger({
     let total = 0;
     let volume = 0;
     let undone = 0;
+    let filled = 0;
     const best = new Map<string, { e1rm: number; weight: number; reps: number }>();
     for (const b of blocks) {
       for (const s of b.sets) {
         if (!s.done) {
           undone++;
+          if (s.weight !== "" || s.reps !== "") filled++;
           if (!s.warmup) total++;
           continue;
         }
@@ -438,7 +466,7 @@ export function Logger({
         });
       }
     }
-    return { done, total, volume: Math.round(volume), undone, prs };
+    return { done, total, volume: Math.round(volume), undone, filled, prs };
   }, [blocks, history, exById]);
 
   const tintStyle = tint(color);
@@ -450,6 +478,18 @@ export function Logger({
   const exercisesLeft = blocks.filter((b) => b.sets.some((s) => !s.done)).length;
   const upNextId = upNext ? blocks[upNext.bi].sets[upNext.si].id : null;
   const openSet = focus === "none" ? null : focus && blocks.some((b) => b.sets.some((s) => s.id === focus)) ? focus : editing ? null : upNextId;
+
+  // After a tick moves "up next" along, bring the newly opened set into view.
+  const reduce = useReducedMotion();
+  const lastUpNext = useRef(upNextId);
+  useEffect(() => {
+    const before = lastUpNext.current;
+    lastUpNext.current = upNextId;
+    if (editing || !upNextId || !before || before === upNextId) return;
+    const ticked = blocksRef.current.some((b) => b.sets.some((s) => s.id === before && s.done));
+    if (!ticked) return;
+    document.getElementById(`set-${upNextId}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+  }, [upNextId, editing, reduce]);
 
   return (
     <div style={tintStyle} className="pb-44">
@@ -649,6 +689,8 @@ export function Logger({
         workingSets={summary.done}
         volume={summary.volume}
         undone={summary.undone}
+        filled={summary.filled}
+        onKeepFilled={keepFilled}
         prs={summary.prs}
         defaultFeeling={log.feeling}
         defaultNotes={log.notes}
@@ -678,7 +720,7 @@ function upNextLabel(
   const b = blocks[upNext.bi];
   const s = b.sets[upNext.si];
   const n = s.warmup ? "warm-up" : `set ${b.sets.slice(0, upNext.si + 1).filter((x) => !x.warmup).length}`;
-  const prev = prevFor(b, upNext.si, history[b.exerciseId]?.last?.sets);
+  const prev = suggestFor(b, upNext.si, history[b.exerciseId]?.last?.sets);
   const target = prev && (prev.weightKg != null || prev.reps != null) ? ` · ${fmtSet(prev)}` : "";
   return `${exById.get(b.exerciseId)?.name ?? "Exercise"}, ${n}${target}`;
 }
@@ -782,6 +824,7 @@ function ExerciseCard({
         {block.sets.map((s, si) => {
           if (!s.warmup) working++;
           const prev = prevFor(block, si, last?.sets);
+          const carry = carryFor(block, si);
           const label = s.warmup ? "W" : String(working);
           const target = p && !s.warmup ? repsLabel(p.repsMin, p.repsMax, "reps") : null;
           return s.id === open ? (
@@ -790,6 +833,7 @@ function ExerciseCard({
               set={s}
               label={s.warmup ? "Warm-up" : `Set ${working}`}
               prev={prev}
+              suggest={carry ?? prev}
               target={target}
               isBodyweight={isBodyweight}
               onChange={(patch) => onChange(s.id, patch)}
@@ -803,7 +847,8 @@ function ExerciseCard({
               key={s.id}
               set={s}
               label={label}
-              prev={prev}
+              suggest={carry ?? prev}
+              carried={!!carry}
               target={target}
               next={upNext === si}
               isBodyweight={isBodyweight}
@@ -832,7 +877,8 @@ const kgText = (w: string, bodyweight: boolean) => (bodyweight ? (w && w !== "0"
 function SetRow({
   set: s,
   label,
-  prev,
+  suggest,
+  carried,
   target,
   next,
   isBodyweight,
@@ -842,7 +888,10 @@ function SetRow({
 }: {
   set: LSet;
   label: string;
-  prev: PrevSet | null;
+  /** Today's previous set, or else last session's. */
+  suggest: PrevSet | null;
+  /** The suggestion comes from today's previous set. */
+  carried: boolean;
   target: string | null;
   next: boolean;
   isBodyweight: boolean;
@@ -851,7 +900,7 @@ function SetRow({
   onMenu: () => void;
 }) {
   const filled = s.weight !== "" || s.reps !== "";
-  const hasPrev = prev && (prev.weightKg != null || prev.reps != null);
+  const hasSuggest = suggest && (suggest.weightKg != null || suggest.reps != null);
   return (
     <div>
       <div
@@ -876,9 +925,9 @@ function SetRow({
             <span className={cn("tnum truncate text-[17px] font-medium", s.done ? "text-ink" : "text-ink-2")}>
               {kgText(s.weight, isBodyweight)} <span className="text-ink-3">×</span> {s.reps || "–"}
             </span>
-          ) : hasPrev ? (
+          ) : hasSuggest ? (
             <span className="tnum truncate text-[15px] text-ink-3">
-              {fmtSet(prev)} <span className="text-[13px]">last time</span>
+              {fmtSet(suggest)} {!carried && <span className="text-[13px]">last time</span>}
             </span>
           ) : (
             <span className="truncate text-[15px] text-ink-3">{target ?? "Add weight and reps"}</span>
@@ -907,6 +956,7 @@ function OpenSet({
   set: s,
   label,
   prev,
+  suggest,
   target,
   isBodyweight,
   onChange,
@@ -917,7 +967,10 @@ function OpenSet({
 }: {
   set: LSet;
   label: string;
+  /** Last session's matching set, for the "Last" chip. */
   prev: PrevSet | null;
+  /** What the fields suggest: today's previous set, or else last session's. */
+  suggest: PrevSet | null;
   target: string | null;
   isBodyweight: boolean;
   onChange: (patch: Partial<LSet>) => void;
@@ -927,13 +980,15 @@ function OpenSet({
   onMenu: () => void;
 }) {
   const reduce = useReducedMotion();
+  const repsRef = useRef<HTMLInputElement>(null);
   const hasPrev = prev && (prev.weightKg != null || prev.reps != null);
   return (
     <motion.div
+      id={`set-${s.id}`}
       initial={reduce ? false : { opacity: 0, scale: 0.985 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={springs.snappy}
-      className="rounded-[14px] border border-line-strong bg-surface-2 p-3"
+      className="scroll-mt-20 scroll-mb-44 rounded-[14px] border border-line-strong bg-surface-2 p-3"
     >
       <div className="flex items-center gap-2">
         <button
@@ -966,17 +1021,22 @@ function OpenSet({
         <SetStepper
           label={isBodyweight ? "Added kg" : "kg"}
           value={s.weight}
-          placeholder={prev?.weightKg != null ? String(prev.weightKg) : "0"}
+          placeholder={suggest?.weightKg != null ? String(suggest.weightKg) : "0"}
           step={2.5}
           decimal
+          enter="next"
+          onEnter={() => repsRef.current?.focus()}
           onChange={(v) => onChange({ weight: v })}
           onBlur={onBlur}
         />
         <SetStepper
+          ref={repsRef}
           label="Reps"
           value={s.reps}
-          placeholder={prev?.reps != null ? String(prev.reps) : "0"}
+          placeholder={suggest?.reps != null ? String(suggest.reps) : "0"}
           step={1}
+          enter={s.done ? "done" : "go"}
+          onEnter={s.done ? undefined : onLog}
           onChange={(v) => onChange({ reps: v })}
           onBlur={onBlur}
         />
@@ -999,42 +1059,99 @@ function OpenSet({
   );
 }
 
-/** Minus, the number (typeable), plus. Every target is at least 44px. */
+const HOLD_DELAY = 400;
+const HOLD_EVERY = 80;
+
+/** Minus, the number (typeable), plus. Every target is at least 44px. Hold a button to keep stepping. */
 function SetStepper({
+  ref,
   label,
   value,
   placeholder,
   step,
   decimal,
+  enter = "done",
+  onEnter,
   onChange,
   onBlur,
 }: {
+  ref?: Ref<HTMLInputElement>;
   label: string;
   value: string;
   placeholder: string;
   step: number;
   decimal?: boolean;
+  /** The keyboard's Enter key: "next" keeps the keyboard up for onEnter to move focus; the others close it first. */
+  enter?: "next" | "go" | "done";
+  onEnter?: () => void;
   onChange: (v: string) => void;
   onBlur: () => void;
 }) {
-  const bump = (dir: 1 | -1) => {
-    const base = parseNum(value) ?? parseNum(placeholder) ?? 0;
-    const next = Math.max(0, Math.round((base + dir * step) * 100) / 100);
-    onChange(String(next));
+  const stepFrom = (base: number, dir: 1 | -1) => Math.max(0, Math.round((base + dir * step) * 100) / 100);
+  const current = () => parseNum(value) ?? parseNum(placeholder) ?? 0;
+  const bump = (dir: 1 | -1) => onChange(String(stepFrom(current(), dir)));
+
+  // Hold to repeat: after a short delay, keep stepping until the finger lifts.
+  const hold = useRef<{ wait?: ReturnType<typeof setTimeout>; every?: ReturnType<typeof setInterval>; repeated: boolean }>({ repeated: false });
+  const stopHold = () => {
+    clearTimeout(hold.current.wait);
+    clearInterval(hold.current.every);
+    hold.current.wait = hold.current.every = undefined;
   };
-  const btn = "tap grid h-12 w-11 shrink-0 place-items-center rounded-[10px] border border-line bg-surface text-ink";
+  const startHold = (dir: 1 | -1) => {
+    stopHold();
+    hold.current.repeated = false;
+    let n = current();
+    const tick = () => {
+      n = stepFrom(n, dir);
+      hold.current.repeated = true;
+      onChange(String(n));
+    };
+    hold.current.wait = setTimeout(() => {
+      tick();
+      hold.current.every = setInterval(tick, HOLD_EVERY);
+    }, HOLD_DELAY);
+  };
+  useEffect(() => {
+    const h = hold.current;
+    return () => {
+      clearTimeout(h.wait);
+      clearInterval(h.every);
+    };
+  }, []);
+  const press = (dir: 1 | -1) => {
+    // the click that ends a hold has already stepped
+    if (hold.current.repeated) hold.current.repeated = false;
+    else bump(dir);
+  };
+
+  const btn = "tap grid h-12 w-11 shrink-0 touch-manipulation select-none place-items-center rounded-[10px] border border-line bg-surface text-ink";
+  const stepButton = (dir: 1 | -1) => (
+    <button
+      type="button"
+      onPointerDown={(e) => e.button === 0 && startHold(dir)}
+      onPointerUp={stopHold}
+      onPointerLeave={stopHold}
+      onPointerCancel={stopHold}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => press(dir)}
+      className={btn}
+      aria-label={`${dir > 0 ? "More" : "Less"} ${label}`}
+    >
+      {dir > 0 ? <Plus className="size-4" strokeWidth={2.4} /> : <Minus className="size-4" strokeWidth={2.4} />}
+    </button>
+  );
   return (
     <div className="min-w-0">
       <div className="mb-1 px-1 text-[12.5px] text-ink-3">{label}</div>
       <div className="flex items-center gap-1 rounded-[12px] bg-sunken p-1">
-        <button type="button" onClick={() => bump(-1)} className={btn} aria-label={`Less ${label}`}>
-          <Minus className="size-4" strokeWidth={2.4} />
-        </button>
+        {stepButton(-1)}
         <input
+          ref={ref}
           type="text"
           inputMode={decimal ? "decimal" : "numeric"}
           pattern={decimal ? "[0-9]*[.,]?[0-9]*" : "[0-9]*"}
-          enterKeyHint="done"
+          enterKeyHint={enter}
           autoComplete="off"
           aria-label={label}
           value={value}
@@ -1042,12 +1159,15 @@ function SetStepper({
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => onChange(e.target.value.replace(decimal ? /[^0-9.,]/g : /[^0-9]/g, "").slice(0, 6))}
           onBlur={onBlur}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (enter !== "next") e.currentTarget.blur();
+            onEnter?.();
+          }}
           className="tnum h-12 w-full min-w-0 bg-transparent text-center text-[22px] font-semibold text-ink outline-none placeholder:font-medium placeholder:text-ink-3"
         />
-        <button type="button" onClick={() => bump(1)} className={btn} aria-label={`More ${label}`}>
-          <Plus className="size-4" strokeWidth={2.4} />
-        </button>
+        {stepButton(1)}
       </div>
     </div>
   );
