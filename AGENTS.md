@@ -27,11 +27,13 @@ Mobile UX comes first; desktop must work but is secondary.
 - AI: Claude Haiku 5.5 at medium effort through `@anthropic-ai/sdk` (`packages/core/src/ai`). Never add another
   model SDK. Tools are zod schemas made with `tool()` from `@timeo/core/ai/define-tool`; `claude.ts` turns
   them into Anthropic tools. The tool loop is in `background.ts`. Runs are stored in `ai_commands` and
-  notify via Web Push. They run only on the Timeo server's worker, on the user's own key: there is no
+  notify via push. They run only on the Timeo server's worker, on the user's own key: there is no
   app-wide key, and every AI feature must check `hasUserKey` and skip users without one. The `ai` package is kept only for UI types in `components/ai-elements`.
 - Timeo server: `apps/server` and `apps/queue` (Bun, Hono, BullMQ on Redis), deployed with the root
   `docker-compose.yml` (no proxy image; Bun serves HTTP/HTTPS). They import `packages/*`, so
   `packages/core` must never import `next/*` or React: use `@timeo/core/session` for users there.
+- Push: Firebase Cloud Messaging. Send with `sendToUser` from `@timeo/core/push/send` (a no-op without
+  the `FIREBASE_*` env); devices are FIDs in `push_devices`; `apps/web/public/sw.js` shows them.
 - Users' Claude keys (`user_ai_keys`) are sealed with AES-256-GCM and only ever opened on the server.
   Never return a key, log it, or put it in an export; apps get `last4` only.
 - Email: Resend (`apps/web/src/lib/email.ts`), from `updates@ordinity.com`. `RESEND_API_KEY` is server only; links use

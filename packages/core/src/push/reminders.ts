@@ -121,7 +121,7 @@ async function dueFor(user: CurrentUser, prefs: NotifyPrefs, nowMin: number): Pr
 
 /** Runs every due reminder for every user with a push subscription. */
 export async function runReminders(now = new Date()) {
-  const userIds = (await db.selectDistinct({ userId: t.pushSubscriptions.userId }).from(t.pushSubscriptions)).map((r) => r.userId);
+  const userIds = (await db.selectDistinct({ userId: t.pushDevices.userId }).from(t.pushDevices)).map((r) => r.userId);
   if (!userIds.length) return { users: 0, sent: 0 };
   const users = await db.select().from(t.users).where(inArray(t.users.id, userIds));
 

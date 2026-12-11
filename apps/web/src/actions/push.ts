@@ -6,28 +6,27 @@ import { db, t } from "@timeo/db";
 import { requireUser } from "@/lib/auth";
 import { clamp } from "@/lib/form";
 import { sendToUser } from "@timeo/core/push/send";
-import { isPushEndpoint, withDefaults, type NotifyPrefs } from "@timeo/core/push/types";
+import { isFid, withDefaults, type NotifyPrefs } from "@timeo/core/push/types";
 
-type SubscriptionJSON = { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
-
-/** Stores this device's push subscription (re-subscribing moves it to this user). */
-export async function savePushSubscription(sub: SubscriptionJSON, userAgent?: string) {
+/** Turns push on for this device (an FID moves to whoever signed in on it last). Drops the old FID when it changed. */
+export async function savePushDevice(fid: string, userAgent?: string, old?: string) {
   const user = await requireUser();
-  const { endpoint, keys } = sub;
-  if (!endpoint || !isPushEndpoint(endpoint) || !keys?.p256dh || !keys?.auth) throw new Error("Invalid subscription");
+  if (!isFid(fid)) throw new Error("Invalid device");
+  const ua = userAgent?.slice(0, 300) ?? null;
+  if (old && isFid(old) && old !== fid) {
+    await db.delete(t.pushDevices).where(and(eq(t.pushDevices.fid, old), eq(t.pushDevices.userId, user.id)));
+  }
   await db
-    .insert(t.pushSubscriptions)
-    .values({ userId: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent: userAgent?.slice(0, 300) ?? null })
-    .onConflictDoUpdate({
-      target: t.pushSubscriptions.endpoint,
-      set: { userId: user.id, p256dh: keys.p256dh, auth: keys.auth, userAgent: userAgent?.slice(0, 300) ?? null },
-    });
+    .insert(t.pushDevices)
+    .values({ userId: user.id, fid, userAgent: ua })
+    .onConflictDoUpdate({ target: t.pushDevices.fid, set: { userId: user.id, userAgent: ua } });
   refresh();
 }
 
-export async function removePushSubscription(endpoint: string) {
+export async function removePushDevice(fid: string) {
   const user = await requireUser();
-  await db.delete(t.pushSubscriptions).where(and(eq(t.pushSubscriptions.endpoint, endpoint), eq(t.pushSubscriptions.userId, user.id)));
+  if (!isFid(fid)) return;
+  await db.delete(t.pushDevices).where(and(eq(t.pushDevices.fid, fid), eq(t.pushDevices.userId, user.id)));
   refresh();
 }
 

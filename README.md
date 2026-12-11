@@ -49,16 +49,18 @@ program is loaded for you. Switch programs any time in Fitness → Programs.
 | `TURSO_DATABASE_URL` | `libsql://…` database URL |
 | `TURSO_AUTH_TOKEN` | Turso auth token |
 | `TIMEO_API_URL` | The Timeo server, e.g. `https://api.timeo.ordinity.com`. Timi runs only there, on each user's own Claude key. While unset, Timi shows "not connected" and the rest of the app works. |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push public key (`npx web-push generate-vapid-keys`) |
-| `VAPID_PRIVATE_KEY` | Web Push private key |
-| `VAPID_SUBJECT` | `mailto:` contact for the push service |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` | Firebase web app config (Project settings → General → Your apps) |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Firebase Web Push certificate key (Project settings → Cloud Messaging) |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Firebase service account for sending (Project settings → Service accounts). Also on the Timeo server. |
 | `CRON_SECRET` | Protects `/api/cron/notify` (sent as `Authorization: Bearer …`) |
 
 ### Reminders (push notifications)
 
-Notifications use the standard Web Push protocol with your own VAPID keys, delivered by the
-service worker (`apps/web/public/sw.js`). No Firebase SDK. Each device opts in under
-Settings → Notifications. On iPhone, add Timeo to the Home Screen first (iOS 16.4+).
+Notifications go through Firebase Cloud Messaging. Each device registers with FCM when the user
+turns notifications on (Settings → Notifications) and is stored by its Firebase Installation ID
+(`push_devices`). The app's own service worker (`apps/web/public/sw.js`) shows them. Until the
+Firebase variables are set, notifications are simply off. On iPhone, add Timeo to the Home Screen
+first (iOS 16.4+).
 
 Time-based reminders (block starting, gym session, morning read, evening check-in, Sunday review,
 water) are sent by `/api/cron/notify`, which needs to be called every ~5 minutes:

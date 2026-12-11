@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { AskHost } from "@/components/shell/ask";
 import { GlobalHotkeys } from "@/components/shell/hotkeys";
 import { Sidebar, TabBar } from "@/components/shell/nav";
+import { PushRefresh } from "@/components/shell/push-refresh";
 import { ThemeSync } from "@/components/shell/theme";
 
 // AI commands can take a while on high reasoning effort
@@ -22,6 +23,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <AskHost />
       <GlobalHotkeys />
       <ThemeSync />
+      <PushRefresh />
     </div>
   );
 }

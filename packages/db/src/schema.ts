@@ -611,7 +611,7 @@ export type NotifyPrefs = {
   water: boolean; // gentle water nudges
 };
 
-// One row per device/browser that allowed notifications (Web Push, VAPID).
+// Web Push (VAPID) subscriptions from before Firebase. Nothing reads them now; kept until they can be dropped.
 export const pushSubscriptions = sqliteTable(
   "push_subscriptions",
   {
@@ -625,6 +625,21 @@ export const pushSubscriptions = sqliteTable(
     lastSentAt: integer("last_sent_at", { mode: "number" }),
   },
   (t) => [index("push_subs_user_idx").on(t.userId)],
+);
+
+// A device that gets push notifications through Firebase Cloud Messaging.
+// fid is the device's Firebase Installation ID, which FCM sends to.
+export const pushDevices = sqliteTable(
+  "push_devices",
+  {
+    id: id(),
+    userId: userId(),
+    fid: text("fid").notNull().unique(),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+    lastSentAt: integer("last_sent_at", { mode: "number" }),
+  },
+  (t) => [index("push_devices_user_idx").on(t.userId)],
 );
 
 // A user's own Claude API key, encrypted with AES-256-GCM on the Timeo server

@@ -1,14 +1,15 @@
 "use client";
 
 import { Bell, BellOff, Share, SquarePlus } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
-import { removePushSubscription, saveNotifyPrefs, savePushSubscription, sendTestPush } from "@/actions/push";
+import { useState, useTransition } from "react";
+import { removePushDevice, saveNotifyPrefs, savePushDevice, sendTestPush } from "@/actions/push";
 import { Button } from "@/components/ui/button";
 import { TimePicker } from "@/components/ui/pickers";
 import { Card, RowIcon, Section } from "@/components/ui/primitives";
 import { toTimeInput, parseTime } from "@timeo/core/dates";
 import { cn } from "@/lib/cn";
-import { currentSubscription, pushSupport, subscribePush, unsubscribePush, type PushSupport } from "@/lib/push/client";
+import { useClientValue } from "@/lib/hooks";
+import { pushSupport, storedFid, subscribePush, unsubscribePush, webPushConfigured, type PushSupport } from "@/lib/push/client";
 import type { NotifyPrefs } from "@timeo/core/push/types";
 
 type Item = { key: keyof NotifyPrefs; title: string; hint: string; time?: keyof NotifyPrefs; lead?: boolean };
@@ -24,47 +25,37 @@ const ITEMS: Item[] = [
 
 export function NotificationSettings({
   prefs: initial,
-  endpoints,
-  configured,
+  devices,
+  configured: serverConfigured,
 }: {
   prefs: NotifyPrefs;
-  endpoints: string[];
+  devices: string[];
   configured: boolean;
 }) {
   const [prefs, setPrefs] = useState(initial);
-  const [support, setSupport] = useState<PushSupport>("default");
-  const [thisDevice, setThisDevice] = useState<string | null>(null);
+  // browser state (permission, whether push is on here), updated after a tap
+  const browserSupport = useClientValue<PushSupport>(pushSupport, "default");
+  const browserDevice = useClientValue(storedFid, null);
+  const [supportAfterTap, setSupport] = useState<PushSupport | null>(null);
+  const [deviceAfterTap, setThisDevice] = useState<string | null | undefined>(undefined);
+  const support = supportAfterTap ?? browserSupport;
+  const thisDevice = deviceAfterTap === undefined ? browserDevice : deviceAfterTap;
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
 
-  useEffect(() => {
-    // read browser state after mount (permission, existing subscription)
-    let alive = true;
-    const s = pushSupport();
-    currentSubscription()
-      .then((sub) => {
-        if (!alive) return;
-        setSupport(s);
-        setThisDevice(sub?.endpoint ?? null);
-      })
-      .catch(() => alive && setSupport(s));
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const enabledHere = !!thisDevice && endpoints.includes(thisDevice);
+  const configured = serverConfigured && webPushConfigured();
+  const enabledHere = !!thisDevice && devices.includes(thisDevice);
 
   const enable = () =>
     start(async () => {
       setNote(null);
       try {
-        const sub = await subscribePush();
+        const fid = await subscribePush();
         setSupport(pushSupport());
-        if (!sub) return setNote("Notifications are blocked. Allow them in your browser settings.");
-        await savePushSubscription(sub, navigator.userAgent);
-        setThisDevice(sub.endpoint ?? null);
+        if (!fid) return setNote("Notifications are blocked. Allow them in your browser settings.");
+        await savePushDevice(fid, navigator.userAgent);
+        setThisDevice(fid);
         const { reached } = await sendTestPush();
         setNote(reached ? "On. We sent a test notification." : "On, but the test didn't arrive. Try again.");
       } catch (e) {
@@ -76,8 +67,8 @@ export function NotificationSettings({
     start(async () => {
       setNote(null);
       try {
-        const endpoint = await unsubscribePush();
-        if (endpoint) await removePushSubscription(endpoint);
+        const fid = await unsubscribePush();
+        if (fid) await removePushDevice(fid);
         setThisDevice(null);
         setNote("Off on this device.");
       } catch {
@@ -110,8 +101,8 @@ export function NotificationSettings({
           <div className="min-w-0 flex-1">
             <div className="text-[16px] font-semibold tracking-tight text-ink">{enabledHere ? "On for this device" : "Off on this device"}</div>
             <p className="text-[13px] leading-snug text-ink-3">
-              {endpoints.length > 0
-                ? `${endpoints.length} device${endpoints.length > 1 ? "s" : ""} get reminders.`
+              {devices.length > 0
+                ? `${devices.length} device${devices.length > 1 ? "s" : ""} get reminders.`
                 : "A nudge before blocks, workouts and check-ins."}
             </p>
           </div>
@@ -119,7 +110,7 @@ export function NotificationSettings({
 
         {!configured ? (
           <p className="mt-3.5 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[13.5px] font-medium text-warn">
-            Push isn&apos;t configured on the server yet (VAPID keys missing).
+            Notifications aren&apos;t set up yet. They turn on once Timeo&apos;s Firebase settings are added.
           </p>
         ) : support === "needs-install" ? (
           <div className="mt-3.5 rounded-2xl bg-sunken p-3.5 text-[14px] leading-relaxed text-ink-2">
