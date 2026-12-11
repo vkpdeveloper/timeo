@@ -17,7 +17,7 @@ type Item = { key: keyof NotifyPrefs; title: string; hint: string; time?: keyof 
 const ITEMS: Item[] = [
   { key: "blocks", title: "Time blocks", hint: "Before each block starts", lead: true },
   { key: "morning", title: "Morning read", hint: "Your coach's one-line plan", time: "morningMin" },
-  { key: "workout", title: "Gym", hint: "30 min before your session" },
+  { key: "workout", title: "Gym", hint: "Before your session, and a quiet nudge to log it" },
   { key: "evening", title: "Evening check-in", hint: "If you haven't reflected", time: "eveningMin" },
   { key: "weekly", title: "Weekly review", hint: "Sunday at 7 PM" },
   { key: "water", title: "Water", hint: "When you're behind, 3× a day" },

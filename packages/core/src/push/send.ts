@@ -50,6 +50,7 @@ export async function sendToUser(userId: string, payload: PushPayload): Promise<
 
   const data: Record<string, string> = { title: payload.title };
   for (const k of ["body", "url", "tag", "icon"] as const) if (payload[k]) data[k] = payload[k]!;
+  if (payload.silent) data.silent = "1";
   const topic = payload.tag?.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
 
   let res;
