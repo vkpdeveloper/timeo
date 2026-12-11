@@ -32,12 +32,12 @@ async function Content() {
   const user = await requireUser();
   const [row, devices] = await Promise.all([
     db.select({ p: t.users.notifyPrefs }).from(t.users).where(eq(t.users.id, user.id)).get(),
-    db.select({ endpoint: t.pushSubscriptions.endpoint }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, user.id)),
+    db.select({ fid: t.pushDevices.fid }).from(t.pushDevices).where(eq(t.pushDevices.userId, user.id)),
   ]);
   return (
     <NotificationSettings
       prefs={withDefaults(row?.p)}
-      endpoints={devices.map((d) => d.endpoint)}
+      devices={devices.map((d) => d.fid)}
       configured={pushConfigured()}
     />
   );

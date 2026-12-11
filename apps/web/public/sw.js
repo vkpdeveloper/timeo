@@ -3,9 +3,9 @@
 //   last copy shows instantly (no cold start), while a fresh copy loads in the
 //   background; the page is told to refresh when it changed.
 // - Static assets: cache first (hashed, immutable).
-// - Web Push: show notifications, open the right screen on tap.
+// - Push (Firebase Cloud Messaging): show notifications, open the right screen on tap.
 
-const VERSION = "timeo-v7";
+const VERSION = "timeo-v8";
 const OFFLINE_URL = "/offline.html";
 // registered as /sw.js?dev=1 by `next dev`: no snapshots, no asset caching
 const IS_DEV = new URL(self.location.href).searchParams.get("dev") === "1";
@@ -206,7 +206,9 @@ self.addEventListener("message", (event) => {
 self.addEventListener("push", (event) => {
   let data = {};
   try {
-    data = event.data ? event.data.json() : {};
+    const raw = event.data ? event.data.json() : {};
+    // FCM wraps what the server sent in `data` (and `notification`, if any).
+    data = raw && typeof raw.data === "object" ? { ...(raw.notification || {}), ...raw.data } : raw;
   } catch {
     data = { title: "Timeo", body: event.data ? event.data.text() : "" };
   }
@@ -246,18 +248,5 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
-// The browser rotated the subscription: re-subscribe and tell the server.
-self.addEventListener("pushsubscriptionchange", (event) => {
-  const options = event.oldSubscription ? event.oldSubscription.options : null;
-  if (!options) return;
-  event.waitUntil(
-    self.registration.pushManager.subscribe(options).then((sub) =>
-      fetch("/api/push/resubscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ old: event.oldSubscription?.endpoint, sub: sub.toJSON() }),
-      }),
-    ),
-  );
-});
+// Push subscriptions belong to Firebase now: when the browser rotates one, the app
+// registers this device with FCM again the next time it opens (lib/push/client.ts).
