@@ -30,4 +30,6 @@ export type PushPayload = {
   tag?: string;
   /** notification icon, defaults to the app icon */
   icon?: string;
+  /** shows without sound or vibration */
+  silent?: boolean;
 };

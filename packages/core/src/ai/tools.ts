@@ -146,6 +146,8 @@ export function buildTools(user: CurrentUser, actions: ActionSink) {
           );
           summary.push(`${exercise.name}: ${desc}`);
         }
+        // Sets logged through Timi count as activity for the "still training?" reminder.
+        if (log.status === "in_progress") await db.update(t.workoutLogs).set({ activeAt: Date.now() }).where(eq(t.workoutLogs.id, log.id));
         if (log.status !== "in_progress" && input.status === "completed") {
           await db.update(t.workoutLogs).set({ status: "completed", endedAt: log.endedAt ?? Date.now() }).where(eq(t.workoutLogs.id, log.id));
         }

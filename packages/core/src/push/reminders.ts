@@ -6,6 +6,7 @@ import { getDailyRead } from "../coach";
 import { formatMin, nowMinIn, startOfWeek, todayIn, weekday } from "../dates";
 import { sendToUser } from "./send";
 import { withDefaults, type NotifyPrefs, type PushPayload } from "./types";
+import { workoutLogNudge } from "./workout-nudge";
 
 /*
  * Time-based reminders. A cron hits /api/cron/notify every ~5 minutes; each
@@ -17,7 +18,7 @@ type Due = PushPayload & { key: string };
 
 const inWindow = (now: number, from: number, to: number) => now >= from && now < to;
 
-async function dueFor(user: CurrentUser, prefs: NotifyPrefs, nowMin: number): Promise<Due[]> {
+async function dueFor(user: CurrentUser, prefs: NotifyPrefs, nowMin: number, nowMs: number): Promise<Due[]> {
   const today = user.today;
   const out: Due[] = [];
   const wd = weekday(today);
@@ -36,7 +37,17 @@ async function dueFor(user: CurrentUser, prefs: NotifyPrefs, nowMin: number): Pr
       .leftJoin(t.workoutTemplates, eq(t.workoutTemplates.id, t.gymSchedule.templateId))
       .where(and(eq(t.gymSchedule.userId, user.id), eq(t.gymSchedule.weekday, wd)))
       .get(),
-    db.select({ id: t.workoutLogs.id }).from(t.workoutLogs).where(and(eq(t.workoutLogs.userId, user.id), eq(t.workoutLogs.date, today))),
+    db
+      .select({
+        id: t.workoutLogs.id,
+        name: t.workoutLogs.name,
+        status: t.workoutLogs.status,
+        startedAt: t.workoutLogs.startedAt,
+        activeAt: t.workoutLogs.activeAt,
+        pausedAt: t.workoutLogs.pausedAt,
+      })
+      .from(t.workoutLogs)
+      .where(and(eq(t.workoutLogs.userId, user.id), eq(t.workoutLogs.date, today))),
     db
       .select({ id: t.reflections.id })
       .from(t.reflections)
@@ -85,6 +96,10 @@ async function dueFor(user: CurrentUser, prefs: NotifyPrefs, nowMin: number): Pr
       url: "/app/fitness",
       tag: "workout",
     });
+  }
+  if (prefs.workout) {
+    const nudge = workoutLogNudge({ today, nowMin, nowMs, gym, logs });
+    if (nudge) out.push(nudge);
   }
 
   // Evening reflection
@@ -136,7 +151,7 @@ export async function runReminders(now = new Date()) {
       dayEndMin: u.dayEndMin,
       today: todayIn(u.timezone, now),
     };
-    const due = await dueFor(current, withDefaults(u.notifyPrefs), nowMinIn(u.timezone, now));
+    const due = await dueFor(current, withDefaults(u.notifyPrefs), nowMinIn(u.timezone, now), now.getTime());
     for (const d of due) {
       // claim the key first; if another run already sent it, skip
       const claimed = await db
@@ -145,7 +160,7 @@ export async function runReminders(now = new Date()) {
         .onConflictDoNothing()
         .returning({ id: t.notificationLog.id });
       if (!claimed.length) continue;
-      sent += (await sendToUser(u.id, { title: d.title, body: d.body, url: d.url, tag: d.tag })) > 0 ? 1 : 0;
+      sent += (await sendToUser(u.id, { title: d.title, body: d.body, url: d.url, tag: d.tag, silent: d.silent })) > 0 ? 1 : 0;
     }
   }
   // keep the log small

@@ -448,6 +448,9 @@ export const workoutLogs = sqliteTable(
     // set while an in-progress workout is paused; pausedMs is paused time so far
     pausedAt: integer("paused_at", { mode: "number" }),
     pausedMs: integer("paused_ms").notNull().default(0),
+    // last time a set was saved while in progress (null = none yet; startedAt stands in).
+    // The "still training?" reminder waits for this to go quiet.
+    activeAt: integer("active_at", { mode: "number" }),
     // how it felt 1-5
     feeling: integer("feeling"),
     notes: text("notes"),

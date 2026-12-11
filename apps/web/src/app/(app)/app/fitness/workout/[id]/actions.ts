@@ -49,16 +49,23 @@ export async function saveSet(logId: string, s: SetInput) {
     note: typeof s.note === "string" && s.note.trim() ? s.note.trim().slice(0, 300) : null,
     done: s.done ? 1 : 0,
   };
-  await db.run(sql`
-    insert into set_logs (id, workout_log_id, exercise_id, exercise_order, set_index, warmup, reps, weight_kg, note, done)
-    select ${s.id}, ${logId}, ${s.exerciseId}, ${v.exerciseOrder}, ${v.setIndex}, ${v.warmup}, ${v.reps}, ${v.weightKg}, ${v.note}, ${v.done}
-    where exists (select 1 from workout_logs where id = ${logId} and user_id = ${user.id})
-      and exists (select 1 from exercises where id = ${s.exerciseId} and user_id = ${user.id})
-    on conflict(id) do update set
-      exercise_id = excluded.exercise_id, exercise_order = excluded.exercise_order, set_index = excluded.set_index,
-      warmup = excluded.warmup, reps = excluded.reps, weight_kg = excluded.weight_kg, note = excluded.note, done = excluded.done
-    where set_logs.workout_log_id = excluded.workout_log_id
-  `);
+  await db.batch([
+    db.run(sql`
+      insert into set_logs (id, workout_log_id, exercise_id, exercise_order, set_index, warmup, reps, weight_kg, note, done)
+      select ${s.id}, ${logId}, ${s.exerciseId}, ${v.exerciseOrder}, ${v.setIndex}, ${v.warmup}, ${v.reps}, ${v.weightKg}, ${v.note}, ${v.done}
+      where exists (select 1 from workout_logs where id = ${logId} and user_id = ${user.id})
+        and exists (select 1 from exercises where id = ${s.exerciseId} and user_id = ${user.id})
+      on conflict(id) do update set
+        exercise_id = excluded.exercise_id, exercise_order = excluded.exercise_order, set_index = excluded.set_index,
+        warmup = excluded.warmup, reps = excluded.reps, weight_kg = excluded.weight_kg, note = excluded.note, done = excluded.done
+      where set_logs.workout_log_id = excluded.workout_log_id
+    `),
+    // the "still training?" reminder (packages/core/src/push/reminders.ts) waits for this to go quiet
+    db
+      .update(t.workoutLogs)
+      .set({ activeAt: Date.now() })
+      .where(and(eq(t.workoutLogs.id, logId), eq(t.workoutLogs.userId, user.id), eq(t.workoutLogs.status, "in_progress"))),
+  ]);
 }
 
 export async function deleteSet(logId: string, setId: string) {
@@ -140,7 +147,7 @@ export async function resumeWorkout(logId: string) {
   const log = await ownWorkout(user.id, logId);
   if (log.status !== "in_progress" || log.pausedAt == null) return { pausedAt: log.pausedAt, pausedMs: log.pausedMs };
   const pausedMs = log.pausedMs + Math.max(0, Date.now() - log.pausedAt);
-  await db.update(t.workoutLogs).set({ pausedAt: null, pausedMs }).where(eq(t.workoutLogs.id, log.id));
+  await db.update(t.workoutLogs).set({ pausedAt: null, pausedMs, activeAt: Date.now() }).where(eq(t.workoutLogs.id, log.id));
   return { pausedAt: null, pausedMs };
 }
 

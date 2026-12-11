@@ -213,13 +213,17 @@ self.addEventListener("push", (event) => {
     data = { title: "Timeo", body: event.data ? event.data.text() : "" };
   }
   const title = data.title || "Timeo";
+  // Quiet nudges (e.g. "still training?") make no sound or vibration.
+  // silent and renotify together throw, so a silent one replaces its tag quietly.
+  const silent = data.silent === "1";
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
       icon: data.icon || "/icon-192.png",
       badge: "/badge.png",
       tag: data.tag || undefined,
-      renotify: !!data.tag,
+      renotify: !!data.tag && !silent,
+      silent,
       data: { url: data.url || "/app" },
     }),
   );
