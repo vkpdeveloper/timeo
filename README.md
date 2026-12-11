@@ -114,6 +114,14 @@ cp server.env.example server.env   # fill in the values
 docker compose up -d --build
 ```
 
+To run the web app here too, fill in `APP_URL` and `RESEND_API_KEY` in `server.env`, then run the
+command below. It listens on `127.0.0.1:3000` (`WEB_PORT` changes it) for a reverse proxy on this
+machine, e.g. `portless alias timeo 3000`.
+
+```bash
+docker compose --profile web up -d --build
+```
+
 The API listens on port 8787 (`API_PORT` changes the host port). Point an A record for
 `api.timeo.ordinity.com` at the machine (or put it behind your existing load balancer), then set
 `TIMEO_API_URL` on Vercel.

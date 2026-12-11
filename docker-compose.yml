@@ -1,4 +1,5 @@
 # The Timeo backend on one machine:  docker compose up -d --build
+# The web app too, on 127.0.0.1:3000 for a local reverse proxy:  docker compose --profile web up -d --build
 # Settings go in server.env (copy server.env.example). The database stays on Turso.
 # No proxy container: Bun serves the API itself (HTTPS too, if you give it a certificate).
 name: timeo
@@ -13,6 +14,19 @@ x-backend: &backend
   restart: unless-stopped
 
 services:
+  # apps/web: the Next app. It calls the API over the compose network.
+  web:
+    profiles: [web]
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    image: timeo-web
+    env_file: server.env
+    environment:
+      TIMEO_API_URL: http://server:8787
+    # Local only, for a reverse proxy on this machine (e.g. portless: portless alias timeo 3000).
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    depends_on: [server]
+    restart: unless-stopped
+
   # apps/server: the HTTP API that the web app calls.
   server:
     <<: *backend
