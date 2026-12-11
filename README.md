@@ -119,8 +119,11 @@ command below. It listens on `127.0.0.1:3000` (`WEB_PORT` changes it) for a reve
 machine, e.g. `portless alias timeo 3000`.
 
 ```bash
-docker compose --profile web up -d --build
+docker compose --env-file server.env --profile web up -d --build
 ```
+
+`--env-file` passes the `NEXT_PUBLIC_FIREBASE_*` values from `server.env` to the web build (the browser
+needs them baked in); without it the app builds with notifications off.
 
 The API listens on port 8787 (`API_PORT` changes the host port). Point an A record for
 `api.timeo.ordinity.com` at the machine (or put it behind your existing load balancer), then set

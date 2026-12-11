@@ -17,6 +17,10 @@ COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/web ./apps/web
 WORKDIR /repo/apps/web
+# Firebase's browser config is public and Next inlines it into the client at build time.
+# Empty values build an app with notifications off.
+ARG NEXT_PUBLIC_FIREBASE_API_KEY NEXT_PUBLIC_FIREBASE_PROJECT_ID NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID \
+    NEXT_PUBLIC_FIREBASE_APP_ID NEXT_PUBLIC_FIREBASE_VAPID_KEY
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN bun run build
 
