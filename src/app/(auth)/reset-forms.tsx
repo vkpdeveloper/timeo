@@ -8,8 +8,22 @@ import { springs, useReducedMotion } from "@/components/ui/motion";
 import { AuthField, AuthHeading, AuthInput, AuthSubmit, FormError, PasswordInput } from "./auth-form";
 import { requestPasswordReset, resetPassword, type ForgotState, type ResetState } from "./actions";
 
+/** "Use another email" remounts the form, so it starts blank. */
 export function ForgotForm() {
-  const [state, action, pending] = useActionState<ForgotState, FormData>(requestPasswordReset, undefined);
+  const [round, setRound] = useState(0);
+  return <ForgotRound key={round} onRestart={() => setRound((r) => r + 1)} />;
+}
+
+type SentState = (ForgotState & { again?: boolean }) | undefined;
+
+/** Marks a send that follows an earlier one, so the screen can say it went again. */
+async function sendReset(prev: SentState, formData: FormData): Promise<SentState> {
+  const next = await requestPasswordReset(prev, formData);
+  return next?.sent && prev?.sent ? { ...next, again: true } : next;
+}
+
+function ForgotRound({ onRestart }: { onRestart: () => void }) {
+  const [state, action, pending] = useActionState<SentState, FormData>(sendReset, undefined);
   const reduce = useReducedMotion();
   const ids = useId();
 
@@ -33,8 +47,21 @@ export function ForgotForm() {
           <SubmitButton size="lg" variant="outline" className="h-12 !rounded-full">
             Send again
           </SubmitButton>
-          <p className="px-1 pt-3 text-center text-[13.5px] text-ink-3">Nothing after a minute? Check spam, or send it again.</p>
+          <p role="status" className="px-1 pt-3 text-center text-[13.5px] text-ink-3">
+            {state.again && !pending ? (
+              <span className="font-medium text-ink-2">Sent again.</span>
+            ) : (
+              "Nothing after a minute? Check spam, or send it again."
+            )}
+          </p>
         </form>
+        <button
+          type="button"
+          onClick={onRestart}
+          className="tap mx-auto mt-2 flex h-11 items-center px-3 text-[14px] font-medium text-ink-2 hover:text-ink"
+        >
+          Use another email
+        </button>
       </motion.div>
     );
 
@@ -107,10 +134,9 @@ export function ResetForm({ token }: { token: string }) {
           />
         </AuthField>
         <AuthField label="Confirm password" htmlFor={`${ids}-confirm`} error={mismatch ? "Passwords don't match." : null}>
-          <AuthInput
+          <PasswordInput
             id={`${ids}-confirm`}
             name="confirm"
-            type="password"
             autoComplete="new-password"
             required
             value={confirm}

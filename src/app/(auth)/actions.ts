@@ -40,13 +40,13 @@ export async function signup(_: AuthState, formData: FormData): Promise<AuthStat
   if (!rateLimit(`signup:${await clientIp()}`, 10, 60 * 60_000)) {
     return { error: "Too many attempts. Try again later.", email, name };
   }
-  if (!name) return { error: "Your first name", email, name };
+  if (!name) return { error: "Add your first name.", email, name };
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "That email doesn't look right.", email, name };
   if (password.length < 8) return { error: "Use at least 8 characters for your password.", email, name };
   if (password.length > 200) return { error: "That password is too long.", email, name };
 
   const existing = await db.select({ id: t.users.id }).from(t.users).where(eq(t.users.email, email)).get();
-  if (existing) return { error: "An account with this email already exists. Sign in instead.", email, name };
+  if (existing) return { error: "An account with this email already exists.", email, name };
 
   const id = crypto.randomUUID();
   await db.insert(t.users).values({ id, name, email, passwordHash: await hashPassword(password), timezone, aiModel: DEFAULT_AI_MODEL });

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { Bell, Download, Info, Keyboard, LogOut, Mail } from "lucide-react";
+import { Bell, Download, Info, Keyboard, Mail } from "lucide-react";
 import { Timi } from "@/components/ai/timi";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -12,6 +12,7 @@ import { getAccent, getColorMode } from "@/lib/appearance";
 import { requireUser } from "@/lib/auth";
 import pkg from "../../../../../package.json";
 import { AccentRow, AppearanceRow, DayHoursRow, DeleteAccountRow, NameRow, TimezoneRow } from "./settings-rows";
+import { SignOutButton } from "./sign-out-button";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -103,12 +104,7 @@ async function SettingsContent() {
           </span>
         </a>
         <form action={logout}>
-          <button type="submit" className={actionRow}>
-            <RowIcon>
-              <LogOut />
-            </RowIcon>
-            <span className="flex-1 text-[15px] font-medium text-ink">Sign out</span>
-          </button>
+          <SignOutButton className={actionRow} />
         </form>
       </Section>
 

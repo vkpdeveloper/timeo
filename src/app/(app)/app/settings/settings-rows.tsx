@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertCircle, CalendarClock, Check, Globe, LocateFixed, Moon, Palette, Sun, Trash2, User } from "lucide-react";
-import { useId, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import { useId, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Segmented, Select } from "@/components/ui/controls";
 import { TimePicker } from "@/components/ui/pickers";
@@ -93,6 +94,7 @@ const deviceZone = () => {
 export function TimezoneRow({ timezone, zones }: { timezone: string; zones: string[] }) {
   const s = useSheetForm(updateTimezone);
   const [value, setValue] = useState(timezone);
+  const formRef = useRef<HTMLFormElement>(null);
   const device = useSyncExternalStore(
     () => () => {},
     deviceZone,
@@ -118,7 +120,7 @@ export function TimezoneRow({ timezone, zones }: { timezone: string; zones: stri
         description="Days start and end here."
         footer={<SaveButton formId={s.formId} pending={s.pending} />}
       >
-        <form id={s.formId} onSubmit={s.onSubmit}>
+        <form ref={formRef} id={s.formId} onSubmit={s.onSubmit}>
           <Field>
             <Select name="timezone" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Timezone">
               {device && !options.includes(device) && <option value={device}>{label(device)}</option>}
@@ -130,7 +132,17 @@ export function TimezoneRow({ timezone, zones }: { timezone: string; zones: stri
             </Select>
           </Field>
           {device && device !== value && (
-            <Button type="button" variant="secondary" className="mb-4 w-full" onClick={() => setValue(device)}>
+            <Button
+              type="button"
+              variant="secondary"
+              className="mb-4 w-full"
+              disabled={s.pending}
+              onClick={() => {
+                // saves straight away: the select has to show the device's zone before the form is read
+                flushSync(() => setValue(device));
+                formRef.current?.requestSubmit();
+              }}
+            >
               <LocateFixed className="size-4" />
               Use this device&apos;s timezone
             </Button>
