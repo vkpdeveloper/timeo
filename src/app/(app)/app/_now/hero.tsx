@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Play } from "lucide-react";
+import { CalendarPlus, Check, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { setBlockDone } from "@/actions/blocks";
+import { openAsk } from "@/components/shell/ask";
 import { AskTimi } from "@/components/ui/ask-timi";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Countdown, LinearProgress } from "@/components/ui/live";
@@ -133,30 +134,37 @@ function Next({ block: b, serverNow }: { block: HeroBlock; serverNow: number }) 
   );
 }
 
-/** The one primary button for a block: focus, workout, or mark it done. */
+/** The one primary button for a block: focus, workout, or mark it done. Start actions get a quiet Mark done beside them. */
 function BlockAction({ block: b, early }: { block: HeroBlock; early: boolean }) {
   const [pending, start] = useTransition();
   const cls = "lg:w-auto lg:px-8";
-  if (focusable(b.kind))
+  // a failed save leaves the hero as it was; the button is there to try again
+  const markDone = () =>
+    start(async () => {
+      try {
+        await setBlockDone(b.id, true);
+      } catch {}
+    });
+  const startAction = focusable(b.kind) ? (
+    <ButtonLink href={`/app/focus?block=${b.id}`} variant="accent" size="lg" className={cls}>
+      <Play className="size-4 fill-current" /> {early ? "Start early" : "Start focus"}
+    </ButtonLink>
+  ) : b.kind === "workout" ? (
+    <ButtonLink href="/app/fitness" variant="accent" size="lg" className={cls}>
+      <Play className="size-4 fill-current" /> Start workout
+    </ButtonLink>
+  ) : null;
+  if (startAction)
     return (
-      <ButtonLink href={`/app/focus?block=${b.id}`} variant="accent" size="lg" className={cls}>
-        <Play className="size-4 fill-current" /> {early ? "Start early" : "Start focus"}
-      </ButtonLink>
-    );
-  if (b.kind === "workout")
-    return (
-      <ButtonLink href="/app/fitness" variant="accent" size="lg" className={cls}>
-        <Play className="size-4 fill-current" /> Start workout
-      </ButtonLink>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        {startAction}
+        <Button variant="ghost" size="lg" className="lg:w-auto lg:px-6" loading={pending} onClick={markDone}>
+          <Check className="size-4" strokeWidth={2.6} /> Mark done
+        </Button>
+      </div>
     );
   return (
-    <Button
-      variant="accent"
-      size="lg"
-      className={cls}
-      loading={pending}
-      onClick={() => start(() => setBlockDone(b.id, true))}
-    >
+    <Button variant="accent" size="lg" className={cls} loading={pending} onClick={markDone}>
       <Check className="size-4" strokeWidth={2.6} /> Mark done
     </Button>
   );
@@ -184,8 +192,15 @@ function Free({ view }: { view: Extract<HeroView, { kind: "free" }> }) {
           "Nothing else planned today."
         )}
       </p>
-      <div className="mt-8">
+      <div className="mt-8 flex flex-wrap items-center gap-2.5">
         <AskTimi prompt={GUIDE.planToday} label="Plan with Timi" />
+        <button
+          type="button"
+          onClick={() => openAsk("block")}
+          className="tap relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium text-ink-2 before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:text-ink"
+        >
+          <CalendarPlus className="size-4" strokeWidth={2} /> Block time
+        </button>
       </div>
     </>
   );
