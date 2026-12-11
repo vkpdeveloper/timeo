@@ -1,5 +1,7 @@
 # The Timeo backend on one machine:  docker compose up -d --build
-# The web app too, on 127.0.0.1:3000 for a local reverse proxy:  docker compose --profile web up -d --build
+# The web app too, on 127.0.0.1:3000 for a local reverse proxy:
+#   docker compose --env-file server.env --profile web up -d --build
+# (--env-file hands the NEXT_PUBLIC_FIREBASE_* values to the web build; without it notifications stay off.)
 # Settings go in server.env (copy server.env.example). The database stays on Turso.
 # No proxy container: Bun serves the API itself (HTTPS too, if you give it a certificate).
 name: timeo
@@ -17,7 +19,16 @@ services:
   # apps/web: the Next app. It calls the API over the compose network.
   web:
     profiles: [web]
-    build: { context: ., dockerfile: apps/web/Dockerfile }
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      # Values come from compose's environment (--env-file server.env), not from env_file.
+      args:
+        - NEXT_PUBLIC_FIREBASE_API_KEY
+        - NEXT_PUBLIC_FIREBASE_PROJECT_ID
+        - NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+        - NEXT_PUBLIC_FIREBASE_APP_ID
+        - NEXT_PUBLIC_FIREBASE_VAPID_KEY
     image: timeo-web
     env_file: server.env
     environment:
