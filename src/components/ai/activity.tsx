@@ -20,6 +20,7 @@ export function AssistantActivity() {
   const [onAssistant, setOnAssistant] = useState(false);
   const [undoing, start] = useTransition();
   const [undone, setUndone] = useState<string | null>(null);
+  const [undoFailed, setUndoFailed] = useState<string | null>(null);
 
   useEffect(() => {
     const check = () => setOnAssistant(location.pathname.startsWith("/app/assistant"));
@@ -68,23 +69,34 @@ export function AssistantActivity() {
                 </div>
                 <p className="line-clamp-2 text-[13px] leading-snug text-ink-2">{latest.status === "error" ? latest.input : latest.reply || latest.input}</p>
               </div>
-              <button type="button" aria-label="Dismiss" onClick={() => dismissFinished(latest.id)} className="tap -mt-2 -mr-2 grid size-10 place-items-center rounded-full text-ink-3 hover:bg-sunken">
+              <button type="button" aria-label="Dismiss" onClick={() => dismissFinished(latest.id)} className="tap relative -mt-2 -mr-2 grid size-10 place-items-center rounded-full text-ink-3 before:absolute before:-inset-1 before:content-[''] hover:bg-sunken">
                 <X className="size-4" />
               </button>
             </div>
-            <div className="mt-2.5 flex justify-end gap-1.5">
+            <div className="mt-2.5 flex items-center justify-end gap-1.5">
+              {undoFailed === latest.id && undone !== latest.id && (
+                <span role="alert" className="mr-auto text-[13px] font-medium text-warn">
+                  Couldn&apos;t undo. Try again.
+                </span>
+              )}
               {!!latest.saved && latest.status === "done" && undone !== latest.id && (
                 <button
                   type="button"
                   disabled={undoing}
                   onClick={() =>
                     start(async () => {
-                      await undoTell(latest.id);
+                      setUndoFailed(null);
+                      try {
+                        await undoTell(latest.id);
+                      } catch {
+                        setUndoFailed(latest.id);
+                        return;
+                      }
                       setUndone(latest.id);
                       router.refresh();
                     })
                   }
-                  className="tap inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-sunken"
+                  className="tap relative inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-ink-2 before:absolute before:-inset-1.5 before:content-[''] hover:bg-sunken"
                 >
                   {undoing ? <Loader2 className="size-3.5 animate-spin" /> : <Undo2 className="size-3.5" />} Undo
                 </button>
@@ -93,7 +105,7 @@ export function AssistantActivity() {
               <Link
                 href={`/app/assistant#${latest.id}`}
                 onClick={() => dismissFinished(latest.id)}
-                className="tap inline-flex h-9 items-center gap-1 rounded-full bg-ink px-3.5 text-[13px] font-medium text-bg"
+                className="tap relative inline-flex h-9 items-center gap-1 rounded-full bg-ink px-3.5 text-[13px] font-medium text-bg before:absolute before:-inset-1.5 before:content-['']"
               >
                 Open <ArrowUpRight className="size-3.5" />
               </Link>
