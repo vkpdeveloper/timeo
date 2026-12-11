@@ -128,7 +128,7 @@ async function ReviewContent() {
                 : `Five minutes, best at the weekend. ${daysLeftInWeek} ${daysLeftInWeek === 1 ? "day" : "days"} left.`}
           </p>
         </div>
-        <ButtonLink href="/app/review/week" variant={weeklyLeads ? "accent" : "outline"} size="sm" className="px-4">
+        <ButtonLink href="/app/review/week?from=review" variant={weeklyLeads ? "accent" : "outline"} size="sm" className="px-4">
           {thisWeekly ? "Open" : "Start"}
         </ButtonLink>
       </div>
@@ -252,7 +252,7 @@ async function ReviewContent() {
           past.map((r) => (
             <Row
               key={r.id}
-              href={`/app/review/week?week=${r.date}`}
+              href={`/app/review/week?week=${r.date}&from=review`}
               title={weekLabel(r.date, season)}
               subtitle={r.wins ?? undefined}
             >

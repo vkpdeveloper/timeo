@@ -35,7 +35,7 @@ function WeekSkeleton() {
 
 async function WeekReview({ searchParams }: { searchParams: PageProps<"/app/review/week">["searchParams"] }) {
   const user = await requireUser();
-  const { week } = await searchParams;
+  const { week, from } = await searchParams;
   const current = startOfWeek(user.today);
   const requested = typeof week === "string" && isValidISODate(week) ? startOfWeek(week) : current;
   const weekStart = requested > current ? current : requested;
@@ -77,6 +77,7 @@ async function WeekReview({ searchParams }: { searchParams: PageProps<"/app/revi
             }
           : null
       }
+      fromReview={from === "review"}
       hints={{ gave: [...new Set(energy.top)].slice(0, 3), drained: [...new Set(energy.bottom)].slice(0, 3) }}
     />
   );
