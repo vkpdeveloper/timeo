@@ -36,6 +36,7 @@ export function NotificationSettings({
   const [thisDevice, setThisDevice] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
     // read browser state after mount (permission, existing subscription)
@@ -73,15 +74,30 @@ export function NotificationSettings({
 
   const disable = () =>
     start(async () => {
-      const endpoint = await unsubscribePush();
-      if (endpoint) await removePushSubscription(endpoint);
-      setThisDevice(null);
-      setNote("Off on this device.");
+      setNote(null);
+      try {
+        const endpoint = await unsubscribePush();
+        if (endpoint) await removePushSubscription(endpoint);
+        setThisDevice(null);
+        setNote("Off on this device.");
+      } catch {
+        setNote("Couldn't save. Try again.");
+      }
     });
 
+  // optimistic: the switch moves at once and moves back if the save fails
   const update = (patch: Partial<NotifyPrefs>) => {
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, prefs[k as keyof NotifyPrefs]])) as Partial<NotifyPrefs>;
     setPrefs((p) => ({ ...p, ...patch }));
-    start(() => saveNotifyPrefs(patch));
+    setSaveFailed(false);
+    start(async () => {
+      try {
+        await saveNotifyPrefs(patch);
+      } catch {
+        setPrefs((p) => ({ ...p, ...before }));
+        setSaveFailed(true);
+      }
+    });
   };
 
   return (
@@ -177,7 +193,7 @@ export function NotificationSettings({
                   aria-label="Minutes before"
                   value={prefs.blockLeadMin}
                   onChange={(e) => update({ blockLeadMin: Number(e.target.value) })}
-                  className="field w-[104px] py-2 text-[15px]"
+                  className="field w-[104px] py-2"
                 >
                   {[0, 5, 10, 15, 30].map((m) => (
                     <option key={m} value={m}>
@@ -191,6 +207,11 @@ export function NotificationSettings({
           );
         })}
       </Section>
+      {saveFailed && (
+        <p role="alert" className="mt-2.5 px-1 text-[13px] font-medium text-warn">
+          Couldn&apos;t save. Try again.
+        </p>
+      )}
       <p className="mt-2.5 px-1 text-[12.5px] leading-relaxed text-ink-3">
         Nothing is sent outside your planner day, except blocks you scheduled. Timi also tells you when a background task finishes.
       </p>
@@ -206,7 +227,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cn("tap relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors duration-200", checked ? "bg-ok" : "bg-line-strong")}
+      className={cn("tap relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors duration-200 before:absolute before:-inset-2 before:content-['']", checked ? "bg-ok" : "bg-line-strong")}
     >
       <span
         className={cn(
