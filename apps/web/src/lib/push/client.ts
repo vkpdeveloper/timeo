@@ -68,7 +68,7 @@ async function registerDevice(fcm: typeof import("firebase/messaging"), messagin
     const timer = setTimeout(() => {
       stop();
       reject(new Error("Couldn't reach Firebase. Try again."));
-    }, 20_000);
+    }, 60_000); // first registration can take 25s+ on a slow FCM handshake
     const stop = fcm.onRegistered(messaging, (fid) => {
       clearTimeout(timer);
       stop();
