@@ -114,6 +114,8 @@ export function Onboarding({
 
   // Goals
   const [goals, setGoals] = useState<DraftGoal[]>([]);
+  // What's typed in "Write your own", kept here so Continue can add it.
+  const [goalText, setGoalText] = useState("");
   const totalHours = goals.reduce((s, g) => s + g.hours, 0);
 
   // Timi reacts for a moment, then settles back to the step's mood
@@ -249,7 +251,14 @@ export function Onboarding({
         return (
           <>
             <StepTitle mood={mood} title="What do you want to move?" body="Pick up to three. You can change them later." />
-            <GoalPicker goals={goals} onAdd={addGoal} onRemove={removeGoal} onPatch={patchGoal} />
+            <GoalPicker
+              goals={goals}
+              text={goalText}
+              onText={setGoalText}
+              onAdd={addGoal}
+              onRemove={removeGoal}
+              onPatch={patchGoal}
+            />
           </>
         );
       case "week":
@@ -264,6 +273,8 @@ export function Onboarding({
               dayStart={startMin ?? dayStartMin}
               dayEnd={endMin ?? dayEndMin}
               seasonEnd={end}
+              onEditHours={() => go("goals")}
+              onStartNextMonday={() => setSeasonStart(addDays(thisMonday, 7))}
             />
           </>
         );
@@ -317,18 +328,27 @@ export function Onboarding({
             )}
           </div>
         );
-      default:
+      default: {
+        const skipGoals = step === "goals" && goals.length === 0 && !goalText.trim();
         return (
           <Button
-            variant={step === "goals" && goals.length === 0 ? "secondary" : "accent"}
+            variant={skipGoals ? "secondary" : "accent"}
             size="lg"
             className="h-12"
-            onClick={next}
+            onClick={() => {
+              // A goal typed but not yet added comes along.
+              if (step === "goals" && goalText.trim()) {
+                addGoal(goalText);
+                setGoalText("");
+              }
+              next();
+            }}
             disabled={step === "day" && !dayOk}
           >
-            {step === "goals" && goals.length === 0 ? "Skip goals for now" : "Continue"}
+            {skipGoals ? "Skip goals for now" : "Continue"}
           </Button>
         );
+      }
     }
   })();
 
@@ -517,7 +537,15 @@ function ZoneRow({ value, device, onChange }: { value: string; device: string; o
           ))}
         </Select>
         {device && device !== draft && (
-          <Button type="button" variant="secondary" className="mb-2 w-full" onClick={() => setDraft(device)}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="mb-2 w-full"
+            onClick={() => {
+              onChange(device);
+              setOpen(false);
+            }}
+          >
             <LocateFixed className="size-4" />
             Use this device&apos;s timezone
           </Button>
@@ -644,16 +672,19 @@ function WeekStrip({ start, end, today }: { start: string; end: string; today: s
 
 function GoalPicker({
   goals,
+  text,
+  onText,
   onAdd,
   onRemove,
   onPatch,
 }: {
   goals: DraftGoal[];
+  text: string;
+  onText: (text: string) => void;
   onAdd: (title: string, area?: Area) => void;
   onRemove: (key: string) => void;
   onPatch: (key: string, p: Partial<DraftGoal>) => void;
 }) {
-  const [text, setText] = useState("");
   const full = goals.length >= MAX_GOALS;
   const taken = new Set(goals.map((g) => g.title.toLowerCase()));
   const ideas = IDEAS.filter((i) => !taken.has(i.title.toLowerCase()));
@@ -731,12 +762,12 @@ function GoalPicker({
             onSubmit={(e) => {
               e.preventDefault();
               onAdd(text);
-              setText("");
+              onText("");
             }}
           >
             <input
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => onText(e.target.value)}
               placeholder={goals.length ? "Add another" : "Write your own"}
               maxLength={200}
               aria-label="Goal"
@@ -784,6 +815,8 @@ function FirstWeek({
   dayStart,
   dayEnd,
   seasonEnd,
+  onEditHours,
+  onStartNextMonday,
 }: {
   goals: DraftGoal[];
   today: string;
@@ -792,6 +825,8 @@ function FirstWeek({
   dayStart: number;
   dayEnd: number;
   seasonEnd: string;
+  onEditHours: () => void;
+  onStartNextMonday: () => void;
 }) {
   const nowMin = useClientValue(() => nowMinIn(timezone), dayStart);
   const from = start > today ? start : today;
@@ -799,6 +834,7 @@ function FirstWeek({
   const openMin = days.reduce((sum, d) => sum + Math.max(0, dayEnd - (d === today ? Math.max(dayStart, nowMin) : dayStart)), 0);
   const needMin = goals.reduce((s, g) => s + g.hours * 60, 0);
   const over = needMin > openMin;
+  const nextMonday = addDays(startOfWeek(today), 7);
   const when = start > today ? `the week of ${dayLabel(startOfWeek(from))}` : "this week";
 
   if (!goals.length)
@@ -839,10 +875,22 @@ function FirstWeek({
       </ul>
 
       {over ? (
-        <p className="mt-5 flex items-start gap-2 text-[14px] font-medium text-warn">
-          <CircleAlert className="mt-px size-4 shrink-0" strokeWidth={2.2} />
-          That is more than your open time. Go back and trim the hours, or start next Monday.
-        </p>
+        <div className="mt-5">
+          <p className="flex items-start gap-2 text-[14px] font-medium text-warn">
+            <CircleAlert className="mt-px size-4 shrink-0" strokeWidth={2.2} />
+            That is more than your open time. Trim the hours, or start next Monday.
+          </p>
+          <div className="mt-3 flex gap-2.5">
+            <Button variant="secondary" className="h-11 flex-1" onClick={onEditHours}>
+              Edit hours
+            </Button>
+            {start < nextMonday && (
+              <Button variant="secondary" className="h-11 flex-1" onClick={onStartNextMonday}>
+                Start next Monday
+              </Button>
+            )}
+          </div>
+        </div>
       ) : (
         <div className="mt-6 flex items-start gap-3 rounded-[16px] bg-accent-soft px-4 py-3.5">
           <Timi size={28} mood="happy" className="mt-px" />
