@@ -1,8 +1,8 @@
 import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, t } from "@/db";
-import type { Exercise, GymScheduleDay, WorkoutTemplate } from "@/db/schema";
-import { catalogIdFor } from "@/lib/exercise-catalog-server";
+import type { Exercise, GymScheduleDay, MUSCLE_GROUPS, WorkoutTemplate } from "@/db/schema";
+import { catalogEntry, catalogIdFor } from "@/lib/exercise-catalog-server";
 import { EXERCISE_LIBRARY, repsLabel } from "@/lib/fitness-library";
 import type { ProgramData, ProgramRoutine } from "@/lib/gym-presets";
 
@@ -27,19 +27,22 @@ export function programStatements(userId: string, data: ProgramData, state: Stat
     const found = exByName.get(key(name));
     if (found) return found;
     const lib = EXERCISE_LIBRARY.find((e) => key(e.name) === key(name));
+    const catalogId = catalogIdFor(lib?.name ?? name);
+    // Not in the starter library: take muscle and equipment from the catalogue entry the name points at.
+    const cat = lib ? undefined : catalogEntry(catalogId);
     const id = crypto.randomUUID();
     exStmts.push(
       db.insert(t.exercises).values({
         id,
         userId,
         name: lib?.name ?? name.trim(),
-        muscle: lib?.muscle ?? "full_body",
-        equipment: lib?.equipment ?? null,
-        type: lib?.type ?? "weight",
-        weightBasis: lib?.weightBasis ?? "total",
-        unilateral: lib?.unilateral ?? false,
+        muscle: lib?.muscle ?? (cat?.muscle as (typeof MUSCLE_GROUPS)[number] | undefined) ?? "full_body",
+        equipment: lib?.equipment ?? cat?.equipment ?? null,
+        type: lib?.type ?? cat?.type ?? "weight",
+        weightBasis: lib?.weightBasis ?? cat?.weightBasis ?? "total",
+        unilateral: lib?.unilateral ?? cat?.unilateral ?? false,
         cues: lib?.cues ?? null,
-        catalogId: catalogIdFor(lib?.name ?? name),
+        catalogId,
       }),
     );
     exByName.set(key(name), id);
