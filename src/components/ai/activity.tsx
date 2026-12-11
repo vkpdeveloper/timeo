@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { undoTell } from "@/actions/ai";
-import { dismissFinished, onRunFinished, useRuns } from "@/lib/ai/runs-client";
+import { dismissFinished, dismissTimiBlock, onRunFinished, useRuns, useTimiBlock } from "@/lib/ai/runs-client";
 import { Timi } from "./timi";
+import { TimiBlockNotice } from "./timi-block";
 
 /**
  * Global status for background assistant runs: a small "working" pill while
@@ -17,6 +18,7 @@ import { Timi } from "./timi";
 export function AssistantActivity() {
   const router = useRouter();
   const { tracked, finished } = useRuns();
+  const block = useTimiBlock();
   const [onAssistant, setOnAssistant] = useState(false);
   const [undoing, start] = useTransition();
   const [undone, setUndone] = useState<string | null>(null);
@@ -52,6 +54,19 @@ export function AssistantActivity() {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+22px)] z-[55] flex flex-col items-center gap-2 px-3 lg:right-6 lg:bottom-6 lg:left-auto lg:items-end">
+      <AnimatePresence>
+        {block && (
+          <motion.div
+            key={block.reason}
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="pointer-events-auto w-full max-w-[420px]"
+          >
+            <TimiBlockNotice block={block} onDismiss={dismissTimiBlock} className="shadow-float" />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {latest && (
           <motion.div

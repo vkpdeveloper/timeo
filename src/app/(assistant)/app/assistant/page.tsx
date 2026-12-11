@@ -6,6 +6,9 @@ import { TodayPanel } from "@/components/ai/today-panel";
 import { Skeleton } from "@/components/ui/primitives";
 import { db, t } from "@/db";
 import { toClient } from "@/lib/ai/background";
+import { keyStatus } from "@/lib/ai/keys";
+import { NEEDS_KEY_MESSAGE, NO_SERVER_MESSAGE } from "@/lib/ai/shared";
+import { timeoApiUrl } from "@/lib/timeo-api";
 import { requireUser } from "@/lib/auth";
 import { nowMinIn } from "@/lib/dates";
 import { getDayBlocks, getGoalOptions, getTodayTasks } from "@/lib/queries";
@@ -22,9 +25,19 @@ export default function AssistantPage() {
 
 async function AssistantContent() {
   const user = await requireUser();
-  const rows = await db.select().from(t.aiCommands).where(eq(t.aiCommands.userId, user.id)).orderBy(desc(t.aiCommands.createdAt)).limit(40);
+  const [rows, key] = await Promise.all([
+    db.select().from(t.aiCommands).where(eq(t.aiCommands.userId, user.id)).orderBy(desc(t.aiCommands.createdAt)).limit(40),
+    keyStatus(user.id),
+  ]);
+  // Say why Timi can't run before they type, instead of after.
+  const blocked = !timeoApiUrl()
+    ? ({ reason: "no-server", message: NO_SERVER_MESSAGE } as const)
+    : !key.hasKey
+      ? ({ reason: "needs-key", message: NEEDS_KEY_MESSAGE } as const)
+      : null;
   return (
     <Assistant
+      blocked={blocked}
       timezone={user.timezone}
       initialRuns={rows.reverse().map(toClient)}
       today={

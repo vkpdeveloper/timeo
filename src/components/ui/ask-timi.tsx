@@ -4,15 +4,17 @@ import { Check } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Timi } from "@/components/ai/timi";
-import { startRun } from "@/lib/ai/runs-client";
+import { startRun, TimiUnavailable } from "@/lib/ai/runs-client";
 import { cn } from "@/lib/cn";
 
-type State = "idle" | "sending" | "sent" | "error";
+type State = "idle" | "sending" | "sent" | "error" | "needs-key" | "no-server";
 
 const LABEL: Record<Exclude<State, "idle">, string> = {
   sending: "Asking Timi",
   sent: "Timi is on it",
   error: "Couldn't reach Timi",
+  "needs-key": "Add your Claude key first",
+  "no-server": "Timi isn't connected yet",
 };
 
 /**
@@ -35,8 +37,8 @@ export function AskTimi({
   const [state, setState] = useState<State>("idle");
 
   useEffect(() => {
-    if (state !== "sent" && state !== "error") return;
-    const t = setTimeout(() => setState("idle"), state === "sent" ? 3200 : 2600);
+    if (state === "idle" || state === "sending") return;
+    const t = setTimeout(() => setState("idle"), state === "sent" ? 3200 : state === "error" ? 2600 : 4200);
     return () => clearTimeout(t);
   }, [state]);
 
@@ -47,8 +49,8 @@ export function AskTimi({
       const id = await startRun(prompt);
       setState("sent");
       onSent?.(id);
-    } catch {
-      setState("error");
+    } catch (e) {
+      setState(e instanceof TimiUnavailable ? e.block.reason : "error");
     }
   };
 
@@ -65,7 +67,7 @@ export function AskTimi({
         "tap relative inline-flex h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] border border-line-strong bg-surface pr-3.5 pl-1.5 text-[13.5px] font-medium text-ink-2",
         "hover:text-ink",
         state === "sent" && "text-ink",
-        state === "error" && "text-warn",
+        (state === "error" || state === "needs-key" || state === "no-server") && "text-warn",
         className,
       )}
     >
@@ -83,7 +85,7 @@ export function AskTimi({
             </motion.span>
           ) : (
             <motion.span key="timi" className="grid place-items-center" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-              <Timi size={24} mood={state === "sending" ? "thinking" : state === "error" ? "error" : "idle"} />
+              <Timi size={24} mood={state === "sending" ? "thinking" : state === "idle" ? "idle" : "error"} />
             </motion.span>
           )}
         </AnimatePresence>

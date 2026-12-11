@@ -46,8 +46,7 @@ program is loaded for you. Switch programs any time in Fitness → Programs.
 | --- | --- |
 | `TURSO_DATABASE_URL` | `libsql://…` database URL |
 | `TURSO_AUTH_TOKEN` | Turso auth token |
-| `ANTHROPIC_API_KEY` | Claude key for Timi when it runs on Vercel (no `TIMEO_API_URL`). Optional; the rest of the app works without it. |
-| `TIMEO_API_URL` | The Timeo server, e.g. `https://api.timeo.ordinity.com`. When set, Timi runs on the server and users can add their own Claude key. |
+| `TIMEO_API_URL` | The Timeo server, e.g. `https://api.timeo.ordinity.com`. Timi runs only there, on each user's own Claude key. While unset, Timi shows "not connected" and the rest of the app works. |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push public key (`npx web-push generate-vapid-keys`) |
 | `VAPID_PRIVATE_KEY` | Web Push private key |
 | `VAPID_SUBJECT` | `mailto:` contact for the push service |
@@ -113,9 +112,9 @@ Point an A record for `api.timeo.ordinity.com` at the machine, then set `TIMEO_A
 Settings → Assistant lets each user add their own Claude API key. The key goes to the server once,
 is checked with Claude, then stored encrypted with AES-256-GCM (`src/lib/ai/keys.ts`) under
 `AI_KEY_ENCRYPTION_KEY`, with the user id bound in. Only the server can decrypt it, only to call
-Claude, and no response ever includes it: apps see the last 4 characters. Runs on a user's own key
-get higher hourly and daily caps; users without one use the app's key (`AI_APP_KEY_FALLBACK=off`
-turns that off).
+Claude, and no response ever includes it: apps see the last 4 characters. There is no app-wide key:
+a user without one sees "Timi needs your Claude key" with a link to Settings → Assistant, and every
+agent skips them. Each account gets 3 runs at once, 120 an hour and 1,000 a day.
 
 ### Speed and offline
 
@@ -138,13 +137,12 @@ bun run db:migrate    # applies it
 ## Deploy (Vercel)
 
 1. Import the GitHub repo in Vercel (framework preset: Next.js).
-2. Add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `TIMEO_API_URL` (or `ANTHROPIC_API_KEY` to run
-   Timi on Vercel without the server) as environment variables.
+2. Add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `TIMEO_API_URL` as environment variables.
+   No Claude key goes on Vercel: users add their own, and only the server opens them.
 3. Deploy. Migrations are already applied to the database; run `npm run db:migrate` locally after
    future schema changes (`bun run db:migrate`).
 
-Without the Timeo server, a Timi run can take up to 4 minutes; `/api/assistant/runs` sets
-`maxDuration = 300`.
+Without `TIMEO_API_URL`, Timi shows "Timi isn't connected yet" and every other screen works.
 
 ## Install
 

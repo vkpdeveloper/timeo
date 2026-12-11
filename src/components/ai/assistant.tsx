@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { animate } from "motion/react";
 import { nanoid } from "nanoid";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { undoTell } from "@/actions/ai";
@@ -34,11 +35,12 @@ import { springs } from "@/components/ui/motion";
 import { Sheet } from "@/components/ui/sheet";
 import type { AiPart } from "@/db/schema";
 import { GUIDE_SUGGESTIONS } from "@/lib/ai/guide";
-import { onRunFinished, startRun, useRuns } from "@/lib/ai/runs-client";
-import type { AssistantRun, SavedItem } from "@/lib/ai/shared";
+import { dismissTimiBlock, onRunFinished, startRun, useRuns, useTimiBlock, type TimiBlock } from "@/lib/ai/runs-client";
+import { NEEDS_KEY_MESSAGE, type AssistantRun, type SavedItem } from "@/lib/ai/shared";
 import { cn } from "@/lib/cn";
 import { Timi } from "./timi";
 import { Composer, type ComposerHandle, type SendOrigin } from "./composer";
+import { TimiBlockNotice } from "./timi-block";
 
 const ICONS: Record<string, typeof Check> = {
   dumbbell: Dumbbell,
@@ -117,6 +119,8 @@ type Props = {
   timezone: string;
   /** Today's plan and tasks: a floating panel on wide screens, a sheet on phones */
   today: ReactNode;
+  /** Known on arrival: Timi can't run yet (no Timeo server, or no Claude key), so say so before they type. */
+  blocked?: TimiBlock | null;
 };
 
 /**
@@ -124,7 +128,7 @@ type Props = {
  * you can leave (or close the app) and come back to the result. A run opened
  * from a notification (/assistant#<id>) is scrolled into view.
  */
-export function Assistant({ initialRuns, timezone, today }: Props) {
+export function Assistant({ initialRuns, timezone, today, blocked: blockedOnArrival = null }: Props) {
   const router = useRouter();
   const [runs, setRuns] = useState<Record<string, AssistantRun>>(() => Object.fromEntries(initialRuns.map((r) => [r.id, r])));
   // the message just sent: it flies up from the composer (or rises in, if sent from a suggestion)
@@ -138,6 +142,9 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
+  const refused = useTimiBlock();
+  const [arrivalShown, setArrivalShown] = useState(true);
+  const blocked = refused ?? (arrivalShown ? blockedOnArrival : null);
   const { atBottom, toBottom, release } = useStickToBottom(contentRef);
   const composerH = useHeight(composerRef);
 
@@ -307,6 +314,16 @@ export function Assistant({ initialRuns, timezone, today }: Props) {
               <ArrowDown className="size-4" />
             </button>
           )}
+          {blocked && (
+            <TimiBlockNotice
+              block={blocked}
+              onDismiss={() => {
+                dismissTimiBlock();
+                setArrivalShown(false);
+              }}
+              className="mb-2 shadow-float"
+            />
+          )}
           <Composer ref={composer} onSend={send} autoFocus={list.length === 0} suggestions={list.length > 0 && !working ? GUIDE_SUGGESTIONS : undefined} />
           <p className="mt-2 hidden text-center text-[11.5px] text-ink-3 sm:block">Runs in the background. You can close Timeo and get a notification.</p>
         </div>
@@ -471,6 +488,14 @@ function RunView({
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
               <span>Couldn&apos;t finish. {run.error?.slice(0, 180)}</span>
             </p>
+            {run.error === NEEDS_KEY_MESSAGE ? (
+              <Link
+                href="/app/settings/ai"
+                className="tap mt-2 inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink hover:bg-surface-2"
+              >
+                Add your Claude key
+              </Link>
+            ) : (
             <button
               type="button"
               onClick={onRetry}
@@ -479,6 +504,7 @@ function RunView({
               <RotateCcw className="size-4" />
               Try again
             </button>
+            )}
           </div>
         )}
 

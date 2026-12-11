@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRef, useState, type Ref } from "react";
 import { Timi } from "@/components/ai/timi";
-import { startRun } from "@/lib/ai/runs-client";
+import { startRun, TimiUnavailable } from "@/lib/ai/runs-client";
 import { cn } from "@/lib/cn";
 import { useClientValue } from "@/lib/hooks";
 
@@ -27,7 +27,7 @@ function getRecognition(): SpeechRec | null {
   return Ctor ? new Ctor() : null;
 }
 
-export type SendState = "idle" | "sending" | "sent" | "error";
+export type SendState = "idle" | "sending" | "sent" | "error" | "needs-key" | "no-server";
 
 /**
  * Hands text to Timi as a background run. `send` resolves true once the run
@@ -45,9 +45,10 @@ export function useTimiSend(onSent?: () => void) {
       onSent?.();
       setTimeout(() => setState("idle"), 1800);
       return true;
-    } catch {
-      setState("error");
-      setTimeout(() => setState("idle"), 2500);
+    } catch (e) {
+      const blocked = e instanceof TimiUnavailable ? e.block.reason : null;
+      setState(blocked ?? "error");
+      setTimeout(() => setState("idle"), blocked ? 4200 : 2500);
       return false;
     }
   };
@@ -120,7 +121,11 @@ export function CommandBar({
       ? "Sent. Timi is on it."
       : state === "error"
         ? "Couldn't send. Try again."
-        : placeholder;
+        : state === "needs-key"
+          ? "Add your Claude key in Settings first."
+          : state === "no-server"
+            ? "Timi isn't connected yet."
+            : placeholder;
 
   return (
     <form
@@ -131,7 +136,7 @@ export function CommandBar({
       className={cn("focus-shell flex items-center gap-1 rounded-[14px] border border-line-strong bg-surface p-1 pl-1", className)}
     >
       <Link href="/app/assistant" aria-label="Open chat with Timi" className="tap relative grid size-10 shrink-0 place-items-center rounded-[10px] before:absolute before:-inset-0.5 before:content-['']">
-        <Timi size={30} mood={state === "sending" ? "thinking" : state === "sent" ? "happy" : state === "error" ? "error" : "idle"} />
+        <Timi size={30} mood={state === "sending" ? "thinking" : state === "sent" ? "happy" : state === "idle" ? "idle" : "error"} />
       </Link>
       <div className="relative min-w-0 flex-1">
         <input
@@ -153,7 +158,7 @@ export function CommandBar({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2 }}
-                className={cn("truncate", state === "sent" && "text-accent", state === "error" && "text-warn")}
+                className={cn("truncate", state === "sent" && "text-accent", (state === "error" || state === "needs-key" || state === "no-server") && "text-warn")}
               >
                 {hint}
               </motion.span>

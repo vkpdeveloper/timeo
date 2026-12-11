@@ -5,7 +5,7 @@ import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { listRuns, pollRun, startRun } from "@/lib/ai/runs";
 import { verifyKey } from "@/lib/ai/claude";
-import { AiKeyError, appKeyFallback, canUseUserKeys, keyStatus, markKeyVerified, normalizeKey, removeUserKey, saveUserKey, userKey } from "@/lib/ai/keys";
+import { AiKeyError, canUseUserKeys, keyStatus, markKeyVerified, normalizeKey, removeUserKey, saveUserKey, userKey } from "@/lib/ai/keys";
 import { SESSION_COOKIE, userFromToken, type CurrentUser } from "@/lib/session";
 import { env, warnAboutEnv } from "./env";
 import { assistantQueue } from "./queues";
@@ -82,7 +82,7 @@ function tooManyKeyTries(userId: string) {
   return recent.length > 10;
 }
 
-const keyInfo = async (userId: string) => ({ ...(await keyStatus(userId)), appKey: appKeyFallback(), canSave: canUseUserKeys() });
+const keyInfo = async (userId: string) => ({ ...(await keyStatus(userId)), canSave: canUseUserKeys() });
 
 app.get("/v1/ai-key", async (c) => c.json(await keyInfo(c.get("user").id)));
 

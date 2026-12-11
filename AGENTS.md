@@ -24,8 +24,8 @@ Mobile UX comes first; desktop must work but is secondary.
 - AI: Claude Haiku 5.5 at medium effort through `@anthropic-ai/sdk` (`src/lib/ai`). Never add another
   model SDK. Tools are zod schemas made with `tool()` from `src/lib/ai/define-tool.ts`; `claude.ts` turns
   them into Anthropic tools. The tool loop is in `background.ts`. Runs are stored in `ai_commands` and
-  notify via Web Push. With `TIMEO_API_URL` set they run on the Timeo server's worker; without it, in
-  the Next app via `after()`. The `ai` package is kept only for UI types in `components/ai-elements`.
+  notify via Web Push. They run only on the Timeo server's worker, on the user's own key: there is no
+  app-wide key, and every AI feature must check `hasUserKey` and skip users without one. The `ai` package is kept only for UI types in `components/ai-elements`.
 - Timeo server: `server/` (Bun, Hono, BullMQ on Redis), deployed with `deploy/`. It imports `src/` code,
   so code it uses must not import `next/*` or React: use `@/lib/session` (not `@/lib/auth`) for users.
 - Users' Claude keys (`user_ai_keys`) are sealed with AES-256-GCM and only ever opened on the server.

@@ -20,13 +20,13 @@ export default function AiSettingsPage() {
   );
 }
 
-/** What the server says about keys: whether it can store them, and whether the app's own key covers users without one. */
-async function serverInfo(): Promise<{ canSave: boolean; appKey: boolean } | null> {
+/** What the server says about keys: whether it can store them. Null when the server isn't set up or can't be reached. */
+async function serverInfo(): Promise<{ canSave: boolean } | null> {
   const token = await sessionToken();
   if (!timeoApiUrl() || !token) return null;
   const res = await timeoApi("/v1/ai-key", token).catch(() => null);
   if (!res?.ok) return null;
-  return (await res.json()) as { canSave: boolean; appKey: boolean };
+  return (await res.json()) as { canSave: boolean };
 }
 
 async function AiSettingsContent() {
@@ -38,7 +38,7 @@ async function AiSettingsContent() {
       model={AI_MODEL_NAME}
       status={status}
       canSave={server?.canSave ?? false}
-      appKey={server?.appKey ?? !!process.env.ANTHROPIC_API_KEY}
+      connected={!!timeoApiUrl()}
       timezone={user.timezone}
     />
   );

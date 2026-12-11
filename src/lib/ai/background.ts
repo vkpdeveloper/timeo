@@ -105,12 +105,9 @@ export async function executeRun(user: CurrentUser, runId: string) {
 
   let reply = "";
   let error: string | null = null;
-  let source: "user" | "app" = "app";
   // Setup sits inside the try too: a throw here must still end the row, not strand it as "running".
   try {
-    const key = await resolveApiKey(user.id);
-    source = key.source;
-    const client = claudeClient(key.apiKey);
+    const client = claudeClient(await resolveApiKey(user.id));
     const settings = await db.select({ trainingNotes: t.users.trainingNotes }).from(t.users).where(eq(t.users.id, user.id)).get();
     const [instructions, past] = await Promise.all([buildInstructions(user, settings?.trainingNotes ?? null), history(user.id, runId)]);
     const tools = buildAllTools(user, actions);
@@ -165,7 +162,7 @@ export async function executeRun(user: CurrentUser, runId: string) {
       await save();
     }
   } catch (e) {
-    error = e instanceof AiKeyError ? e.message : describeClaudeError(e, source);
+    error = e instanceof AiKeyError ? e.message : describeClaudeError(e);
   }
 
   await db

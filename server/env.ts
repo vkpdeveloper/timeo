@@ -25,7 +25,7 @@ export const env = parsed.data;
 
 /** Warn about settings that are optional but change behaviour. */
 export function warnAboutEnv(proc: string) {
-  if (!process.env.AI_KEY_ENCRYPTION_KEY) console.warn(`[${proc}] AI_KEY_ENCRYPTION_KEY is not set: users can't save their own Claude key.`);
-  if (!process.env.ANTHROPIC_API_KEY) console.warn(`[${proc}] ANTHROPIC_API_KEY is not set: only users with their own key can use Timi.`);
+  if (!process.env.AI_KEY_ENCRYPTION_KEY)
+    console.warn(`[${proc}] AI_KEY_ENCRYPTION_KEY is not set: users can't save a Claude key, so Timi can't run for anyone.`);
   if (!process.env.VAPID_PRIVATE_KEY) console.warn(`[${proc}] VAPID keys are not set: no push notifications.`);
 }

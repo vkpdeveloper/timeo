@@ -18,15 +18,12 @@ export function toAnthropicTools(tools: Record<string, AppTool>): Anthropic.Tool
   });
 }
 
-/** A failed Claude call, in words a user can act on. */
-export function describeClaudeError(e: unknown, source: "user" | "app"): string {
-  if (e instanceof Anthropic.AuthenticationError)
-    return source === "user" ? "Claude rejected your API key. Check it in Settings." : "Claude rejected the app's API key.";
-  if (e instanceof Anthropic.PermissionDeniedError)
-    return source === "user" ? "Your Claude key can't use this model. Check it in Settings." : "The app's Claude key can't use this model.";
+/** A failed Claude call, in words a user can act on. Runs always use the user's own key. */
+export function describeClaudeError(e: unknown): string {
+  if (e instanceof Anthropic.AuthenticationError) return "Claude rejected your API key. Check it in Settings → Assistant.";
+  if (e instanceof Anthropic.PermissionDeniedError) return "Your Claude key can't use this model. Check it in Settings → Assistant.";
   if (e instanceof Anthropic.RateLimitError) return "Claude is busy right now. Try again in a minute.";
-  if (e instanceof Anthropic.BadRequestError && /credit|billing/i.test(e.message))
-    return source === "user" ? "Your Claude account is out of credit." : "The app's Claude account is out of credit.";
+  if (e instanceof Anthropic.BadRequestError && /credit|billing/i.test(e.message)) return "Your Claude account is out of credit.";
   if (e instanceof Anthropic.APIConnectionTimeoutError) return "Claude took too long to answer.";
   if (e instanceof Anthropic.APIError) return `Claude error${e.status ? ` ${e.status}` : ""}. Try again.`;
   return e instanceof Error ? e.message.slice(0, 300) : "The model call failed";

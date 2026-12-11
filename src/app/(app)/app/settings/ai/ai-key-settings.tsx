@@ -27,13 +27,14 @@ export function AiKeySettings({
   model,
   status,
   canSave,
-  appKey,
+  connected,
   timezone,
 }: {
   model: string;
   status: AiKeyStatus;
   canSave: boolean;
-  appKey: boolean;
+  /** Whether the Timeo server is configured at all. Timi only runs there. */
+  connected: boolean;
   timezone: string;
 }) {
   const [sheet, setSheet] = useState<"add" | "remove" | null>(null);
@@ -79,7 +80,7 @@ export function AiKeySettings({
   const checked = status.verifiedAt
     ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: timezone }).format(status.verifiedAt)
     : null;
-  const usingLine = status.hasKey ? "Runs on your own Claude key" : appKey ? "Runs on Timeo's key" : "Needs your Claude key";
+  const usingLine = !connected ? "Not connected yet" : status.hasKey ? "Runs on your Claude key" : "Needs your Claude key";
 
   return (
     <>
@@ -92,9 +93,7 @@ export function AiKeySettings({
         hint={
           status.hasKey
             ? "Stored encrypted on Timeo's server. Only the last 4 characters are ever shown."
-            : appKey
-              ? "Optional. Add your own key to have Timi bill your Claude account, with higher limits."
-              : "Add a key from your Claude Console account to use Timi."
+            : "Timi runs on your own Claude account. Add an API key from the Claude Console to use it."
         }
         card
       >
@@ -106,7 +105,7 @@ export function AiKeySettings({
             <Row onClick={() => open("remove")} icon={<Trash2 />} title="Remove key" chevron={false} />
           </>
         ) : (
-          <Row onClick={canSave ? () => open("add") : undefined} icon={<KeyRound />} title="Add key" subtitle={canSave ? undefined : "Timi's server isn't set up yet"} />
+          <Row onClick={canSave ? () => open("add") : undefined} icon={<KeyRound />} title="Add key" subtitle={canSave ? undefined : connected ? "Timi's server can't store keys yet" : "Timi's server isn't live yet"} />
         )}
       </Section>
       <Note result={result} />
@@ -144,7 +143,7 @@ export function AiKeySettings({
         open={sheet === "remove"}
         onClose={() => setSheet(null)}
         title="Remove your Claude key"
-        description={appKey ? "Timi goes back to Timeo's key, with its lower limits." : "Timi stops working until you add a key again."}
+        description="Timi stops working until you add a key again."
         footer={
           <Button type="button" variant="danger" size="lg" loading={pending} onClick={() => run(removeAiKey, () => setResult({ message: "Key removed." }))}>
             Remove key

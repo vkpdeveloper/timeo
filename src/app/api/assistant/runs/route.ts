@@ -1,34 +1,22 @@
-import { after } from "next/server";
-import { executeRun } from "@/lib/ai/background";
-import { listRuns, startRun } from "@/lib/ai/runs";
+import { listRuns } from "@/lib/ai/runs";
+import { NO_SERVER_MESSAGE, NO_SERVER_STATUS } from "@/lib/ai/shared";
 import { getUser, sessionToken } from "@/lib/auth";
 import { timeoApi, timeoApiUrl } from "@/lib/timeo-api";
 
-// Without the Timeo server, runs keep going after the response (Vercel waitUntil via `after`).
-export const maxDuration = 300;
-
-/** Start a background assistant run: { id?, text } → { id }. */
+/**
+ * Start a background assistant run: { id?, text } → { id }. Runs happen on the
+ * Timeo server, the only place users' Claude keys can be opened, so this just
+ * forwards the request there.
+ */
 export async function POST(req: Request) {
   const user = await getUser();
   if (!user) return new Response("Unauthorized", { status: 401 });
-  const body = await req.text();
+  if (!timeoApiUrl()) return new Response(NO_SERVER_MESSAGE, { status: NO_SERVER_STATUS });
 
-  // With the Timeo server set up, it creates the run and its worker runs it.
-  if (timeoApiUrl()) {
-    const token = await sessionToken();
-    const res = await timeoApi("/v1/assistant/runs", token!, { method: "POST", body }).catch(() => null);
-    if (!res) return new Response("Timi's server can't be reached. Try again.", { status: 502 });
-    return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "text/plain" } });
-  }
-
-  let parsed: { id?: unknown; text?: unknown } | null = null;
-  try {
-    parsed = JSON.parse(body);
-  } catch {}
-  const started = await startRun(user.id, parsed);
-  if (!started.ok) return new Response(started.message, { status: started.status });
-  after(() => executeRun(user, started.id));
-  return Response.json({ id: started.id });
+  const token = await sessionToken();
+  const res = await timeoApi("/v1/assistant/runs", token!, { method: "POST", body: await req.text() }).catch(() => null);
+  if (!res) return new Response("Timi's server can't be reached. Try again.", { status: 502 });
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "text/plain" } });
 }
 
 /** Recent history, newest last. */

@@ -2,7 +2,8 @@ import "server-only";
 import { and, count, desc, eq, gt, lte, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
 import { createRun, RUN_STALE_MS, toClient } from "./background";
-import { usesOwnKey } from "./keys";
+import { hasUserKey } from "./keys";
+import { NEEDS_KEY_MESSAGE, NEEDS_KEY_STATUS } from "./shared";
 
 /*
  * Starting and reading assistant runs, shared by the Next routes and the Timeo
@@ -10,21 +11,20 @@ import { usesOwnKey } from "./keys";
  */
 
 /**
- * Each run can burn 12 model steps, so runs are capped per account. On the
- * app's key the caps keep one account (or a script) from running up our bill;
- * on the user's own key they pay, so the hourly and daily caps are looser.
+ * Each run can burn 12 model steps on the user's own key, so runs are capped
+ * per account to keep a stuck client or a script from running up their bill
+ * and to share the worker fairly.
  */
-const CAPS = {
-  app: { running: 3, hour: 40, day: 200 },
-  user: { running: 3, hour: 120, day: 1000 },
-};
+const CAPS = { running: 3, hour: 120, day: 1000 };
 
-export type StartRun = { ok: true; id: string } | { ok: false; status: 400 | 429; message: string };
+export type StartRun = { ok: true; id: string } | { ok: false; status: 400 | 429 | typeof NEEDS_KEY_STATUS; message: string };
 
 /** Body: { id?, text }. The client may pick the id so it can show the run right away. */
 export async function startRun(userId: string, body: { id?: unknown; text?: unknown } | null): Promise<StartRun> {
   const input = (typeof body?.text === "string" ? body.text : "").trim().slice(0, 2000);
   if (!input) return { ok: false, status: 400, message: "Empty" };
+  // No app-wide key: without the user's own there is nothing to run on.
+  if (!(await hasUserKey(userId))) return { ok: false, status: NEEDS_KEY_STATUS, message: NEEDS_KEY_MESSAGE };
 
   // A run that outlived its worker or function was killed with it; mark it
   // so it stops counting as running and shows as failed in history.
@@ -37,7 +37,6 @@ export async function startRun(userId: string, body: { id?: unknown; text?: unkn
   // Insert first, then count including this row: of any set of concurrent
   // requests, the last one to insert sees every earlier row, so the caps
   // cannot be overshot (at worst a burst is rejected together).
-  const caps = (await usesOwnKey(userId)) ? CAPS.user : CAPS.app;
   const wanted = body?.id;
   const id = await createRun(userId, input, typeof wanted === "string" && /^[\w-]{16,64}$/.test(wanted) ? wanted : undefined);
   const mine = (...w: SQL[]) => db.select({ n: count() }).from(t.aiCommands).where(and(eq(t.aiCommands.userId, userId), ...w)).get();
@@ -46,7 +45,7 @@ export async function startRun(userId: string, body: { id?: unknown; text?: unkn
     mine(gt(t.aiCommands.createdAt, now - 3_600_000)),
     mine(gt(t.aiCommands.createdAt, now - 86_400_000)),
   ]);
-  if ((running?.n ?? 0) > caps.running || (hour?.n ?? 0) > caps.hour || (day?.n ?? 0) > caps.day) {
+  if ((running?.n ?? 0) > CAPS.running || (hour?.n ?? 0) > CAPS.hour || (day?.n ?? 0) > CAPS.day) {
     await db.delete(t.aiCommands).where(and(eq(t.aiCommands.id, id), eq(t.aiCommands.userId, userId)));
     return { ok: false, status: 429, message: "Too many runs. Wait for one to finish." };
   }

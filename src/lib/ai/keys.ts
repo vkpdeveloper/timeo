@@ -2,7 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, t } from "@/db";
-import type { AiKeyStatus } from "./shared";
+import { NEEDS_KEY_MESSAGE, type AiKeyStatus } from "./shared";
 
 /*
  * Users' own Claude API keys, sealed with AES-256-GCM.
@@ -64,7 +64,12 @@ export async function keyStatus(userId: string): Promise<AiKeyStatus> {
     .select({ last4: t.userAiKeys.last4, verifiedAt: t.userAiKeys.verifiedAt })
     .from(t.userAiKeys)
     .where(eq(t.userAiKeys.userId, userId))
-    .get();
+    .get()
+    // Before migration 0010 runs the table doesn't exist yet: show "no key" rather than an error page.
+    .catch((e: unknown) => {
+      if (/no such table/i.test(String((e as { cause?: unknown })?.cause ?? e))) return undefined;
+      throw e;
+    });
   return { hasKey: !!row, last4: row?.last4 ?? null, verifiedAt: row?.verifiedAt ?? null };
 }
 
@@ -95,23 +100,18 @@ export async function userKey(userId: string): Promise<string | null> {
   return row ? openKey(userId, row) : null;
 }
 
-/** Whether runs for this user will be billed to their own key (decides which caps apply). */
-export async function usesOwnKey(userId: string): Promise<boolean> {
-  if (!canUseUserKeys()) return false;
+/** Whether this user has saved a key. Every AI feature checks this before it queues work. */
+export async function hasUserKey(userId: string): Promise<boolean> {
   const row = await db.select({ userId: t.userAiKeys.userId }).from(t.userAiKeys).where(eq(t.userAiKeys.userId, userId)).get();
   return !!row;
 }
 
-/** Whether users without a key of their own may use the app's key. On unless AI_APP_KEY_FALLBACK=off. */
-export const appKeyFallback = () => process.env.AI_APP_KEY_FALLBACK?.trim().toLowerCase() !== "off" && !!process.env.ANTHROPIC_API_KEY;
-
 /**
- * Which key a run uses: the user's own key when they saved one, otherwise the
- * app's key (ANTHROPIC_API_KEY) when the fallback is on.
+ * The key a run uses. There is no app-wide key: every user brings their own,
+ * and Timi and every agent skip users who haven't added one.
  */
-export async function resolveApiKey(userId: string): Promise<{ apiKey: string; source: "user" | "app" }> {
+export async function resolveApiKey(userId: string): Promise<string> {
   const own = await userKey(userId);
-  if (own) return { apiKey: own, source: "user" };
-  if (appKeyFallback()) return { apiKey: process.env.ANTHROPIC_API_KEY!.trim(), source: "app" };
-  throw new AiKeyError("Add your Claude API key in Settings to use Timi.");
+  if (!own) throw new AiKeyError(NEEDS_KEY_MESSAGE);
+  return own;
 }

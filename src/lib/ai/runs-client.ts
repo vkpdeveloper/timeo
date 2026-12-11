@@ -2,7 +2,7 @@
 
 import { nanoid } from "nanoid";
 import { useSyncExternalStore } from "react";
-import type { AssistantRun } from "./shared";
+import { NEEDS_KEY_MESSAGE, NEEDS_KEY_STATUS, NO_SERVER_MESSAGE, NO_SERVER_STATUS, type AssistantRun } from "./shared";
 
 /*
  * Client side of background assistant runs. Any screen can start a run; this
@@ -82,6 +82,37 @@ async function poll() {
   schedule();
 }
 
+/** Why Timi can't take a run right now: the user has no Claude key, or the Timeo server isn't set up. */
+export type TimiBlock = { reason: "needs-key" | "no-server"; message: string };
+
+/** Thrown by startRun when Timi can't run for this user; screens show the message, not "couldn't reach". */
+export class TimiUnavailable extends Error {
+  constructor(readonly block: TimiBlock) {
+    super(block.message);
+  }
+}
+
+let block: TimiBlock | null = null;
+const blockListeners = new Set<() => void>();
+function setBlock(next: TimiBlock | null) {
+  block = next;
+  blockListeners.forEach((l) => l());
+}
+
+/** The latest reason Timi refused a run, until dismissed or a run starts. Drives the "add your key" prompt. */
+export function useTimiBlock() {
+  return useSyncExternalStore(
+    (cb) => {
+      blockListeners.add(cb);
+      return () => blockListeners.delete(cb);
+    },
+    () => block,
+    () => null,
+  );
+}
+
+export const dismissTimiBlock = () => setBlock(null);
+
 /**
  * Send a message to the assistant; it runs in the background. The id is made
  * here so the run is tracked (and can be shown) before the request lands.
@@ -96,11 +127,15 @@ export async function startRun(text: string, id = nanoid(21)): Promise<string> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id, text }),
     });
+    if (res.status === NEEDS_KEY_STATUS) throw new TimiUnavailable({ reason: "needs-key", message: NEEDS_KEY_MESSAGE });
+    if (res.status === NO_SERVER_STATUS) throw new TimiUnavailable({ reason: "no-server", message: NO_SERVER_MESSAGE });
     if (!res.ok) throw new Error(res.status === 401 ? "Signed out" : "Couldn't reach Timi");
+    setBlock(null);
   } catch (e) {
     const tracked = { ...state.tracked };
     delete tracked[id];
     set({ ...state, tracked });
+    if (e instanceof TimiUnavailable) setBlock(e.block);
     throw e;
   } finally {
     creating.delete(id);
