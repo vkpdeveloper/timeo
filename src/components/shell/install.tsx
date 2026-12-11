@@ -86,7 +86,7 @@ export function InstallBanner() {
           Install
         </Button>
       )}
-      <button type="button" onClick={dismiss} aria-label="Dismiss" className="tap grid size-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-sunken">
+      <button type="button" onClick={dismiss} aria-label="Dismiss" className="tap relative grid size-8 shrink-0 place-items-center rounded-full text-ink-3 before:absolute before:-inset-1.5 before:content-[''] hover:bg-sunken">
         <X className="size-4" />
       </button>
     </div>

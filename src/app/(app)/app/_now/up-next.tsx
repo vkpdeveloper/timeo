@@ -3,6 +3,7 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useOptimistic, useState, useTransition } from "react";
+import { setBlockDone } from "@/actions/blocks";
 import type { GoalOption } from "@/actions/context";
 import { setTaskDone } from "@/actions/tasks";
 import { BlockSheet, TaskSheet } from "@/components/forms/sheets";
@@ -48,8 +49,14 @@ export function UpNext({
   /** The block shown in the hero; it is not repeated here. */
   heroId?: string;
 }) {
-  const [optimistic, setOptimistic] = useOptimistic(tasks, (state, { id, done }: { id: string; done: boolean }) =>
-    state.map((t) => (t.id === id ? { ...t, doneAt: done ? Date.now() : null } : t)),
+  const [optimistic, setOptimistic] = useOptimistic(
+    { blocks, tasks },
+    (state, { type, id, done }: { type: "block" | "task"; id: string; done: boolean }) => {
+      const doneAt = done ? Date.now() : null;
+      return type === "block"
+        ? { ...state, blocks: state.blocks.map((b) => (b.id === id ? { ...b, doneAt, skippedAt: null } : b)) }
+        : { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, doneAt } : t)) };
+    },
   );
   const [, start] = useTransition();
   const [showDone, setShowDone] = useState(false);
@@ -62,7 +69,7 @@ export function UpNext({
   const goalOf = (id: string | null) => (id ? goalById.get(id) : undefined);
 
   const items: Item[] = [
-    ...blocks
+    ...optimistic.blocks
       .filter((b) => b.id !== heroId)
       .map((b): Item => ({
         key: `b${b.id}`,
@@ -72,7 +79,7 @@ export function UpNext({
         goal: goalOf(b.goalId),
         state: b.doneAt ? "done" : b.skippedAt ? "skipped" : b.endMin <= nowMin ? "missed" : "open",
       })),
-    ...optimistic.map((task): Item => ({
+    ...optimistic.tasks.map((task): Item => ({
       key: `t${task.id}`,
       type: "task",
       min: task.dueMin,
@@ -90,11 +97,15 @@ export function UpNext({
   const doneCount = past.filter((i) => i.state === "done").length;
   const missedCount = past.length - doneCount;
 
-  const toggle = (task: Task) => {
-    const done = !task.doneAt;
+  // a failed save is swallowed: the optimistic tick reverts when the transition ends
+  const toggle = (item: Item) => {
+    const id = item.type === "task" ? item.task.id : item.block.id;
+    const done = item.state !== "done";
     start(async () => {
-      setOptimistic({ id: task.id, done });
-      await setTaskDone(task.id, done);
+      setOptimistic({ type: item.type, id, done });
+      try {
+        await (item.type === "task" ? setTaskDone(id, done) : setBlockDone(id, done));
+      } catch {}
     });
   };
 
@@ -111,7 +122,7 @@ export function UpNext({
         item={item}
         today={today}
         nowMin={nowMin}
-        onToggle={item.type === "task" ? () => toggle(item.task) : undefined}
+        onToggle={() => toggle(item)}
         onOpen={() => (item.type === "task" ? setEditingTask(item.task) : setEditingBlock(item.block))}
       />
     </motion.div>
@@ -204,7 +215,7 @@ function ItemRow({
   item: Item;
   today: string;
   nowMin: number;
-  onToggle?: () => void;
+  onToggle: () => void;
   onOpen: () => void;
 }) {
   const quiet = item.state !== "open";
@@ -230,20 +241,13 @@ function ItemRow({
   return (
     <div className="-mx-2 flex min-h-[56px] items-center gap-3.5 rounded-[12px] px-2">
       <span className="grid w-[22px] shrink-0 place-items-center">
-        {item.type === "task" ? (
-          <CheckCircle
-            checked={item.state === "done"}
-            size={22}
-            color={color ?? "var(--ink-2)"}
-            label={item.state === "done" ? `Mark ${title} as not done` : `Mark ${title} as done`}
-            onToggle={onToggle}
-          />
-        ) : (
-          <span
-            className={cn("h-7 w-[3px] rounded-full", quiet && "opacity-50")}
-            style={{ background: color ?? "var(--line-strong)" }}
-          />
-        )}
+        <CheckCircle
+          checked={item.state === "done"}
+          size={22}
+          color={color ?? "var(--ink-2)"}
+          label={item.state === "done" ? `Mark ${title} as not done` : `Mark ${title} as done`}
+          onToggle={onToggle}
+        />
       </span>
       <button
         type="button"
@@ -255,14 +259,14 @@ function ItemRow({
             className={cn(
               "block truncate text-[15.5px] transition-colors duration-200",
               quiet ? "text-ink-3" : "text-ink",
-              (item.state === "skipped" || (item.type === "task" && item.state === "done")) && "line-through decoration-ink-3",
+              (item.state === "skipped" || item.state === "done") && "line-through decoration-ink-3",
             )}
           >
             {title}
           </span>
           {meta.length > 0 && (
             <span className={cn("tnum mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3", quiet && "opacity-70")}>
-              {item.type === "task" && color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
+              {color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
               <span className="truncate">
                 {meta.map((m, i) => (
                   <span key={i}>
