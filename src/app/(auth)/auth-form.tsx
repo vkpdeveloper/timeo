@@ -4,7 +4,7 @@ import { CircleAlert, Eye, EyeOff, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useActionState, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { springs, useReducedMotion } from "@/components/ui/motion";
 import { cn } from "@/lib/cn";
@@ -165,6 +165,13 @@ export function AuthSubmit({ pending, label, pendingLabel }: { pending: boolean;
   );
 }
 
+/** Swaps between /login and /signup in place, so the form keeps what was typed. */
+function switchMode(to: Mode) {
+  // null, not history.state: Next only syncs usePathname for state it doesn't own
+  window.history.replaceState(null, "", COPY[to].path);
+  document.title = COPY[to].doc;
+}
+
 /**
  * Top right of every auth screen: "New to Timeo? Create an account". Between
  * sign in and sign up it swaps the URL in place, so the form keeps what was typed.
@@ -183,9 +190,7 @@ export function AuthTopLink() {
         onClick={(e) => {
           if (!onForm) return;
           e.preventDefault();
-          // null, not history.state: Next only syncs usePathname for state it doesn't own
-          window.history.replaceState(null, "", COPY[to].path);
-          document.title = COPY[to].doc;
+          switchMode(to);
         }}
         className="tap -mr-1 -my-2.5 inline-flex h-11 items-center px-1 font-medium text-ink underline decoration-transparent underline-offset-4 hover:decoration-ink"
       >
@@ -201,7 +206,7 @@ type FieldKey = "name" | "email" | "password" | "form";
 
 /** Which field an action's message belongs under. */
 function fieldFor(error: string): FieldKey {
-  if (/call you/i.test(error)) return "name";
+  if (/call you|first name/i.test(error)) return "name";
   if (/email doesn't look/i.test(error)) return "email";
   if (/characters|too long/i.test(error)) return "password";
   return "form";
@@ -223,6 +228,7 @@ export function AuthForm() {
   // Controlled, so what was typed survives the form reset after a failed submit and a switch of mode.
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const pending = mode === "login" ? loginPending : signupPending;
   const copy = COPY[mode];
 
@@ -234,6 +240,18 @@ export function AuthForm() {
   const clear = (k: FieldKey) => () => {
     if (where === k || where === "form") setDismissed(state);
   };
+
+  // After a failed submit, put the cursor in the field that needs fixing.
+  useEffect(() => {
+    if (!loginState?.error) return;
+    const k = fieldFor(loginState.error);
+    document.getElementById(`${ids}-${k === "form" ? "password" : k}`)?.focus();
+  }, [loginState, ids]);
+  useEffect(() => {
+    if (!signupState?.error) return;
+    const k = fieldFor(signupState.error);
+    if (k !== "form") document.getElementById(`${ids}-${k}`)?.focus();
+  }, [signupState, ids]);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -258,6 +276,7 @@ export function AuthForm() {
                   name="name"
                   placeholder="Your first name"
                   autoComplete="given-name"
+                  autoFocus
                   value={name}
                   invalid={where === "name"}
                   onChange={(e) => {
@@ -281,6 +300,7 @@ export function AuthForm() {
             inputMode="email"
             autoCapitalize="off"
             spellCheck={false}
+            autoFocus={mode === "login"}
             value={email}
             invalid={where === "email"}
             onChange={(e) => {
@@ -323,12 +343,28 @@ export function AuthForm() {
             placeholder={mode === "signup" ? "Choose a password" : "Enter your password"}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             invalid={where === "password"}
-            onChange={clear("password")}
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              clear("password")();
+            }}
             required
           />
         </AuthField>
 
         <FormError error={errorOn("form")} className="-mt-4" />
+        {mode === "signup" && error && /already exists/.test(error) && (
+          <button
+            type="button"
+            onClick={() => {
+              switchMode("login");
+              document.getElementById(`${ids}-password`)?.focus();
+            }}
+            className="tap -mt-5 -mb-2 inline-flex h-11 items-center self-start px-0.5 text-[14px] font-medium text-ink underline underline-offset-4"
+          >
+            Sign in instead
+          </button>
+        )}
 
         <div className="pt-1">
           <AuthSubmit pending={pending} label={copy.submit} pendingLabel={copy.pending} />
