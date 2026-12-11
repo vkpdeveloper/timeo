@@ -305,7 +305,7 @@ export function TimeGrid({
 
         {/* now: a thin accent line with the time in the gutter */}
         {todayCol >= 0 && now != null && now >= range.start && now <= range.end && (
-          <div className="pointer-events-none absolute right-0 left-0 z-20" style={{ top: y(now) }}>
+          <div data-plan-now className="pointer-events-none absolute right-0 left-0 z-20" style={{ top: y(now) }}>
             <span
               className="mono absolute -translate-y-1/2 bg-bg pr-1.5 text-right text-[10.5px] font-medium text-accent"
               style={{ left: 0, width: gutter }}
@@ -434,11 +434,11 @@ function BlockCard({
             e.stopPropagation();
             onPointerDown(e, "resize");
           }}
-          className="absolute inset-x-0 bottom-0 flex h-2.5 cursor-ns-resize touch-none items-end justify-center pb-[3px]"
+          className="absolute inset-x-0 bottom-0 flex h-2.5 cursor-ns-resize touch-none items-end justify-center pb-[3px] pointer-coarse:h-4"
         >
           <span
             className={cn(
-              "h-[3px] w-6 rounded-full bg-[var(--bar)] opacity-0 transition-opacity group-hover:opacity-50",
+              "h-[3px] w-6 rounded-full bg-[var(--bar)] opacity-0 transition-opacity group-hover:opacity-50 pointer-coarse:opacity-40",
               dragging === "resize" && "opacity-70",
             )}
           />
@@ -450,6 +450,16 @@ function BlockCard({
 
 function GhostBlock({ ghost, top, height, compact }: { ghost: Ghost; top: number; height: number; compact: boolean }) {
   const [pending, start] = useTransition();
+  const add = () => {
+    if (pending) return;
+    start(async () => {
+      try {
+        await addScheduledWorkout(ghost.date);
+      } catch {
+        // the ghost stays, so another tap tries again
+      }
+    });
+  };
   return (
     <div
       role="button"
@@ -457,10 +467,15 @@ function GhostBlock({ ghost, top, height, compact }: { ghost: Ghost; top: number
       aria-label={`Add ${ghost.name} to calendar`}
       onClick={(e) => {
         e.stopPropagation();
-        if (!pending) start(() => addScheduledWorkout(ghost.date));
+        add();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !pending) start(() => addScheduledWorkout(ghost.date));
+        // keys on the Start link inside are the link's own
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          add();
+        }
       }}
       className="tap rise absolute right-[3px] left-[3px] z-[5] overflow-hidden rounded-[10px] border border-dashed"
       style={{
@@ -489,7 +504,7 @@ function GhostBlock({ ghost, top, height, compact }: { ghost: Ghost; top: number
           <Link
             href="/app/fitness"
             onClick={(e) => e.stopPropagation()}
-            className="tap inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold"
+            className="tap relative inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold before:absolute before:-inset-2 before:content-['']"
             style={{ background: softVar(ghost.color), color: colorVar(ghost.color) }}
           >
             <Play className="size-3 fill-current" /> Start

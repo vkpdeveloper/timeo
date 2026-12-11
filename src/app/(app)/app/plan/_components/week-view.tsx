@@ -239,8 +239,16 @@ function GhostRow({ ghost }: { ghost: Ghost }) {
       <button
         type="button"
         disabled={pending}
-        onClick={() => start(() => addScheduledWorkout(ghost.date))}
-        className="tap inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-semibold"
+        onClick={() =>
+          start(async () => {
+            try {
+              await addScheduledWorkout(ghost.date);
+            } catch {
+              // nothing changes, so another tap tries again
+            }
+          })
+        }
+        className="tap inline-flex h-11 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-semibold"
         style={{ background: softVar(ghost.color), color: colorVar(ghost.color) }}
       >
         {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add

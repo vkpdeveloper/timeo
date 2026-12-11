@@ -34,7 +34,14 @@ export const appHotkeys = defineAppHotkeys({
   "nav.chat": { hotkey: "Alt+Shift+[KeyC]", meta: { group: "Go to", name: "Chat with Timi" } },
   "nav.settings": { hotkey: "Alt+Shift+[Comma]", meta: { group: "Go to", name: "Settings" } },
 
-  // Registered by the focus screen, so they only work while a session runs
+  // Registered by the Week screen, so they only work there
+  "plan.prev": { hotkey: "[ArrowLeft]", meta: { group: "Week", name: "Back", description: "A day, or a week in week view" }, options: { requireReset: true } },
+  "plan.next": { hotkey: "[ArrowRight]", meta: { group: "Week", name: "Forward", description: "A day, or a week in week view" }, options: { requireReset: true } },
+  "plan.today": { hotkey: "[KeyT]", meta: { group: "Week", name: "Today" }, options: { requireReset: true } },
+  "plan.view": { hotkey: "[KeyV]", meta: { group: "Week", name: "Day or week view" }, options: { requireReset: true } },
+
+  // Registered by the focus screen: start and save on its own steps, the rest while a session runs
+  "focus.start": { hotkey: "Mod+[Enter]", meta: { group: "Focus", name: "Start or save", description: "Saves once you rate your focus" }, options: { requireReset: true } },
   "focus.toggle": { hotkey: "[Space]", meta: { group: "Focus", name: "Pause or resume" }, options: { requireReset: true } },
   "focus.extend": { hotkey: "[Equal]", meta: { group: "Focus", name: "5 more minutes" } },
 });
