@@ -1,0 +1,21 @@
+{
+  "name": "@timeo/queue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "worker": "bun --preload @timeo/jobs/preload src/worker.ts",
+    "scheduler": "bun --preload @timeo/jobs/preload src/scheduler.ts",
+    "dev": "bun --preload @timeo/jobs/preload --watch src/worker.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@timeo/core": "workspace:*",
+    "@timeo/jobs": "workspace:*",
+    "bullmq": "^6.7.13"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5"
+  }
+}
