@@ -3,7 +3,7 @@
 import { HotkeysProvider, useHotkey } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useDragControls, useIsPresent, useMotionValue, useTransform, type PanInfo } from "motion/react";
 import { X } from "lucide-react";
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { useIsClient, useMediaQuery } from "@/lib/hooks";
@@ -22,14 +22,20 @@ type SheetProps = {
   tall?: boolean;
   /** Desktop: pin near the top so the dialog grows downward as its content changes (command menus) */
   top?: boolean;
+  /** Accessible name when there is no title */
+  label?: string;
 };
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * iOS-style bottom sheet on phones, centred dialog on larger screens.
  * Drag the handle (or the header) down to dismiss.
  */
-export function Sheet({ open, onClose, title, description, children, footer, className, tall, top }: SheetProps) {
+export function Sheet({ open, onClose, title, description, children, footer, className, tall, top, label }: SheetProps) {
   const controls = useDragControls();
+  const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const mounted = useIsClient();
   const isDesktop = useMediaQuery("(min-width: 768px)");
@@ -48,6 +54,46 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
       document.body.style.overflow = prev;
     };
   }, [open]);
+
+  // Move focus into the sheet when it opens and hand it back when it closes.
+  useEffect(() => {
+    if (!open || !mounted) return;
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let el = panel.current;
+    const raf = requestAnimationFrame(() => {
+      el = panel.current ?? el;
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      // only take focus back if it is still in the sheet (or nowhere)
+      const active = document.activeElement;
+      const focusInSheet = !active || active === document.body || !el || el.contains(active);
+      if (prev?.isConnected && focusInSheet) prev.focus({ preventScroll: true });
+    };
+  }, [open, mounted]);
+
+  // Keep Tab inside the sheet.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab" || !panel.current) return;
+    const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (el) => el.getClientRects().length > 0,
+    );
+    if (items.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panel.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.y > 110 || info.velocity.y > 500) onClose();
@@ -71,9 +117,13 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
               />
             </motion.div>
             <motion.div
+              ref={panel}
               role="dialog"
               aria-modal="true"
               aria-labelledby={title ? titleId : undefined}
+              aria-label={title ? undefined : label}
+              tabIndex={-1}
+              onKeyDown={onKeyDown}
               className={cn(
                 "relative flex w-full flex-col overflow-hidden bg-surface shadow-float",
                 "rounded-t-[20px] border-t border-line md:max-w-lg md:rounded-[20px] md:border",
@@ -84,7 +134,7 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
               animate={isDesktop ? { opacity: 1, scale: 1, y: 0 } : { y: 0 }}
               exit={isDesktop ? { opacity: 0, scale: 0.97, y: 8 } : { y: "100%" }}
               transition={springs.sheet}
-              style={isDesktop ? undefined : { y: dragY }}
+              style={isDesktop ? { outline: "none" } : { y: dragY, outline: "none" }}
               drag={isDesktop ? false : "y"}
               dragControls={controls}
               dragListener={false}

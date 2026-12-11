@@ -130,7 +130,7 @@ export function CommandBar({
       }}
       className={cn("focus-shell flex items-center gap-1 rounded-[14px] border border-line-strong bg-surface p-1 pl-1", className)}
     >
-      <Link href="/app/assistant" aria-label="Open chat with Timi" className="tap grid size-10 shrink-0 place-items-center rounded-[10px]">
+      <Link href="/app/assistant" aria-label="Open chat with Timi" className="tap relative grid size-10 shrink-0 place-items-center rounded-[10px] before:absolute before:-inset-0.5 before:content-['']">
         <Timi size={30} mood={state === "sending" ? "thinking" : state === "sent" ? "happy" : state === "error" ? "error" : "idle"} />
       </Link>
       <div className="relative min-w-0 flex-1">
@@ -162,7 +162,7 @@ export function CommandBar({
         )}
       </div>
       {value.trim() ? (
-        <button type="submit" aria-label="Send to Timi" disabled={state === "sending"} className="tap grid size-10 shrink-0 place-items-center rounded-[10px] bg-accent text-accent-ink">
+        <button type="submit" aria-label="Send to Timi" disabled={state === "sending"} className="tap relative grid size-10 shrink-0 place-items-center rounded-[10px] bg-accent text-accent-ink before:absolute before:-inset-0.5 before:content-['']">
           {state === "sending" ? <Loader2 className="size-[18px] animate-spin" /> : <ArrowUp className="size-[18px]" strokeWidth={2.4} />}
         </button>
       ) : canListen ? (
@@ -170,7 +170,7 @@ export function CommandBar({
           type="button"
           onClick={toggleMic}
           aria-label={listening ? "Stop listening" : "Speak"}
-          className={cn("tap relative grid size-10 shrink-0 place-items-center rounded-[10px]", listening ? "bg-accent text-accent-ink" : "text-ink-2 hover:bg-sunken")}
+          className={cn("tap relative grid size-10 shrink-0 place-items-center rounded-[10px] before:absolute before:-inset-0.5 before:content-['']", listening ? "bg-accent text-accent-ink" : "text-ink-2 hover:bg-sunken")}
         >
           {listening && <span className="absolute inset-0 animate-ping rounded-[10px] bg-accent/30" />}
           <Mic className="relative size-[18px]" />

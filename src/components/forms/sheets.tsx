@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, Trash2 } from "lucide-react";
-import { useEffect, useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createBlock, deleteBlock, updateBlock } from "@/actions/blocks";
 import type { GoalOption } from "@/actions/context";
 import { logBodyMetric, logMeal } from "@/actions/health";
@@ -29,15 +29,24 @@ function GoalSelect({ goals, defaultValue }: { goals: GoalOption[]; defaultValue
   );
 }
 
-/** Submits the sheet's form in a transition; the footer button reads `pending` and targets `formId`. */
+/**
+ * Submits the sheet's form in a transition; the footer button reads `pending` and targets `formId`.
+ * Cmd/Ctrl+Enter submits from any field.
+ */
 function useSubmit(action: (fd: FormData) => Promise<unknown>, onDone: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const formId = useId();
   return {
     error,
+    setError,
     pending,
     formId,
+    onKeyDown: (e: KeyboardEvent<HTMLFormElement>) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      if (!pending) e.currentTarget.requestSubmit();
+    },
     onSubmit: (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       const fd = new FormData(e.currentTarget);
@@ -131,7 +140,7 @@ export function TaskSheet({
   task?: Task;
   defaults?: { goalId?: string; dueDate?: string | null; weekly?: boolean; milestoneId?: string };
 }) {
-  const { error, pending: saving, formId, onSubmit } = useSubmit(task ? updateTask : createTask, onClose);
+  const { error, setError, pending: saving, formId, onSubmit, onKeyDown } = useSubmit(task ? updateTask : createTask, onClose);
   const [due, setDue] = useState<string>(task?.dueDate ?? defaults?.dueDate ?? today);
   const [pending, start] = useTransition();
   const tomorrow = addDays(today, 1);
@@ -145,7 +154,20 @@ export function TaskSheet({
         <SheetFooter
           formId={formId}
           pending={saving}
-          onDelete={task ? () => start(async () => { await deleteTask(task.id); onClose(); }) : undefined}
+          onDelete={
+            task
+              ? () =>
+                  start(async () => {
+                    setError(null);
+                    try {
+                      await deleteTask(task.id);
+                      onClose();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "That didn't delete. Try again.");
+                    }
+                  })
+              : undefined
+          }
           deleting={pending}
           deleteLabel="Delete task"
         >
@@ -153,12 +175,12 @@ export function TaskSheet({
         </SheetFooter>
       }
     >
-      <form id={formId} onSubmit={onSubmit} key={task?.id ?? "new"}>
+      <form id={formId} onSubmit={onSubmit} onKeyDown={onKeyDown} key={task?.id ?? "new"}>
         {task && <input type="hidden" name="id" value={task.id} />}
         {defaults?.weekly && <input type="hidden" name="weekly" value="1" />}
         {defaults?.milestoneId && <input type="hidden" name="milestoneId" value={defaults.milestoneId} />}
         <Field>
-          <Input name="title" placeholder="What needs doing?" aria-label="Task" defaultValue={task?.title} autoFocus required className="text-[17px] font-medium" />
+          <Input name="title" placeholder="What needs doing?" aria-label="Task" defaultValue={task?.title} autoFocus={!task} required className="text-[17px] font-medium" />
         </Field>
         <Field label="Goal">
           <GoalSelect goals={goals} defaultValue={task?.goalId ?? defaults?.goalId} />
@@ -216,10 +238,11 @@ export function BlockSheet({
   block?: Block;
   defaults?: { date?: string; start?: number; end?: number; goalId?: string; kind?: Block["kind"]; title?: string; taskId?: string };
 }) {
-  const { error, pending: saving, formId, onSubmit } = useSubmit(block ? updateBlock : createBlock, onClose);
+  const { error, setError, pending: saving, formId, onSubmit, onKeyDown } = useSubmit(block ? updateBlock : createBlock, onClose);
   const [pending, start] = useTransition();
-  const startMin = block?.startMin ?? defaults?.start ?? 9 * 60;
-  const endMin = block?.endMin ?? defaults?.end ?? startMin + 60;
+  // with no start given, BlockTimes starts at the next quarter hour on the device clock
+  const startMin = block?.startMin ?? defaults?.start;
+  const endMin = block?.endMin ?? defaults?.end ?? (startMin != null ? startMin + 60 : undefined);
 
   return (
     <Sheet
@@ -231,7 +254,20 @@ export function BlockSheet({
         <SheetFooter
           formId={formId}
           pending={saving}
-          onDelete={block ? () => start(async () => { await deleteBlock(block.id); onClose(); }) : undefined}
+          onDelete={
+            block
+              ? () =>
+                  start(async () => {
+                    setError(null);
+                    try {
+                      await deleteBlock(block.id);
+                      onClose();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "That didn't delete. Try again.");
+                    }
+                  })
+              : undefined
+          }
           deleting={pending}
           deleteLabel="Delete block"
         >
@@ -239,7 +275,7 @@ export function BlockSheet({
         </SheetFooter>
       }
     >
-      <form id={formId} onSubmit={onSubmit} key={block?.id ?? "new"}>
+      <form id={formId} onSubmit={onSubmit} onKeyDown={onKeyDown} key={block?.id ?? "new"}>
         {block && <input type="hidden" name="id" value={block.id} />}
         {defaults?.taskId && <input type="hidden" name="taskId" value={defaults.taskId} />}
         <Field>
@@ -262,7 +298,7 @@ export function BlockSheet({
         <Field label="Day">
           <DatePicker name="date" defaultValue={block?.date ?? defaults?.date ?? today} today={today} aria-label="Day" />
         </Field>
-        <BlockTimes startMin={startMin} endMin={Math.min(endMin, 23 * 60 + 59)} />
+        <BlockTimes startMin={startMin} endMin={endMin} />
         {block && block.rescheduleCount > 0 && (
           <p className="mb-4 px-1 text-[13px] text-ink-3">Moved {block.rescheduleCount}× so far. The coach watches for blocks that keep slipping.</p>
         )}
@@ -276,8 +312,23 @@ export function BlockSheet({
 
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
-/** Start and end; moving the start keeps the length, and End offers one-tap lengths. */
-function BlockTimes({ startMin, endMin }: { startMin: number; endMin: number }) {
+/** The next quarter hour on the device clock, capped at 23:00. */
+function nextQuarterHour() {
+  const now = new Date();
+  return Math.min(23 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 15) * 15);
+}
+
+/**
+ * Start and end; moving the start keeps the length, and End offers one-tap lengths.
+ * Without a start it opens at the next quarter hour (read on the client, when the sheet renders).
+ */
+function BlockTimes({ startMin: givenStart, endMin: givenEnd }: { startMin?: number; endMin?: number }) {
+  const [initial] = useState(() => {
+    const s = givenStart ?? nextQuarterHour();
+    return { s, e: Math.min(givenEnd ?? s + 60, 23 * 60 + 59) };
+  });
+  const startMin = initial.s;
+  const endMin = initial.e;
   const [start, setStart] = useState(toTimeInput(startMin));
   const [end, setEnd] = useState(toTimeInput(endMin));
   // the length the user wants; kept when the start moves (late starts may clip it at midnight)
@@ -319,10 +370,10 @@ function BlockTimes({ startMin, endMin }: { startMin: number; endMin: number }) 
 }
 
 export function MealSheet({ open, onClose, today }: BaseProps & { today: string }) {
-  const { error, pending, formId, onSubmit } = useSubmit(logMeal, onClose);
+  const { error, pending, formId, onSubmit, onKeyDown } = useSubmit(logMeal, onClose);
   return (
     <Sheet open={open} onClose={onClose} title="Log a meal" footer={<SheetFooter formId={formId} pending={pending}>Log meal</SheetFooter>}>
-      <form id={formId} onSubmit={onSubmit}>
+      <form id={formId} onSubmit={onSubmit} onKeyDown={onKeyDown}>
         <input type="hidden" name="date" value={today} />
         <Field>
           <Input name="name" placeholder="e.g. Chicken rice bowl" aria-label="Meal" autoFocus required className="text-[17px] font-medium" />
@@ -350,7 +401,7 @@ export function MealSheet({ open, onClose, today }: BaseProps & { today: string 
 // ─────────────────────────── Weigh-in ───────────────────────────
 
 export function WeighInSheet({ open, onClose, today, lastWeight }: BaseProps & { today: string; lastWeight?: number | null }) {
-  const { error, pending, formId, onSubmit } = useSubmit(logBodyMetric, onClose);
+  const { error, pending, formId, onSubmit, onKeyDown } = useSubmit(logBodyMetric, onClose);
   const [unit, setUnit] = useState<"kg" | "lb">("kg");
   const [value, setValue] = useState<string>(lastWeight ? String(lastWeight) : "");
   const kg = value ? (unit === "kg" ? Number(value) : Math.round((Number(value) / 2.20462) * 10) / 10) : "";
@@ -362,7 +413,7 @@ export function WeighInSheet({ open, onClose, today, lastWeight }: BaseProps & {
       description="Same time, same conditions works best."
       footer={<SheetFooter formId={formId} pending={pending}>Save</SheetFooter>}
     >
-      <form id={formId} onSubmit={onSubmit}>
+      <form id={formId} onSubmit={onSubmit} onKeyDown={onKeyDown}>
         <input type="hidden" name="date" value={today} />
         <input type="hidden" name="weightKg" value={kg} />
         <div className="mb-4 flex items-center gap-3">

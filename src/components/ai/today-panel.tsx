@@ -33,7 +33,7 @@ export function TodayPanel({ today, nowMin, blocks, tasks, goals }: Props) {
         <Link
           href={`/app/plan?date=${today}`}
           aria-label="Open plan"
-          className="tap grid size-7 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink-2"
+          className="tap relative grid size-7 shrink-0 place-items-center rounded-lg text-ink-3 before:absolute before:-inset-2 before:content-[''] hover:bg-sunken hover:text-ink-2"
         >
           <ArrowUpRight className="size-4" />
         </Link>
@@ -92,6 +92,7 @@ function PlanList({ blocks, goals, goalById, today, nowMin }: Omit<Props, "tasks
               size={16}
               checked={isDone}
               color={goal ? colorVar(goal.color) : "var(--tint)"}
+              label={isDone ? `Mark ${b.title} as not done` : `Mark ${b.title} as done`}
               onToggle={() =>
                 start(async () => {
                   setOptimistic({ id: b.id, done: !isDone });
@@ -102,7 +103,7 @@ function PlanList({ blocks, goals, goalById, today, nowMin }: Omit<Props, "tasks
             <button type="button" onClick={() => setEditing(b)} className={cn(title, (isDone || b.skippedAt) && "text-ink-3 line-through")}>
               {b.title}
             </button>
-            {live && <span className="size-1.5 shrink-0 animate-pulse-soft rounded-full bg-accent" aria-label="Now" />}
+            {live && <span className="size-1.5 shrink-0 animate-pulse-soft rounded-full bg-accent" role="img" aria-label="Now" />}
             <span className={cn(time, live && "text-accent")}>{toTimeInput(b.startMin)}</span>
           </div>
         );
@@ -141,6 +142,7 @@ function TaskList({ tasks, goals, goalById, today }: { tasks: Task[]; goals: Goa
               size={16}
               checked={isDone}
               color={goal ? colorVar(goal.color) : "var(--tint)"}
+              label={isDone ? `Mark ${task.title} as not done` : `Mark ${task.title} as done`}
               onToggle={() =>
                 start(async () => {
                   setOptimistic({ id: task.id, done: !isDone });

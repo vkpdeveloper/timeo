@@ -247,6 +247,8 @@ export function CheckCircle({
       className="tap relative grid shrink-0 place-items-center rounded-full"
       style={{ width: size + 12, height: size + 12, margin: -6 }}
     >
+      {/* invisible hit area: at least 44px without changing layout */}
+      <span aria-hidden className="absolute" style={{ inset: Math.min(0, (size + 12 - 44) / 2) }} />
       <motion.span
         className="grid place-items-center rounded-full border-[1.75px]"
         style={{ width: size, height: size }}
