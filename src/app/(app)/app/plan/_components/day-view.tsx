@@ -41,7 +41,7 @@ function UntimedGhost({ ghost }: { ghost: Ghost }) {
   const [pending, start] = useTransition();
   return (
     <div
-      className="rise mt-3 flex items-center gap-3 rounded-[var(--radius-card)] border border-dashed py-2.5 pr-2.5 pl-3.5"
+      className="rise mt-3 flex items-center gap-3 rounded-[var(--radius-card)] border border-dashed py-2 pr-2 pl-3.5"
       style={{ borderColor: colorVar(ghost.color) }}
     >
       <Dumbbell className="size-4 shrink-0" style={{ color: colorVar(ghost.color) }} />
@@ -52,15 +52,23 @@ function UntimedGhost({ ghost }: { ghost: Ghost }) {
       <button
         type="button"
         disabled={pending}
-        onClick={() => start(() => addScheduledWorkout(ghost.date))}
-        className="tap grid size-9 place-items-center rounded-full border border-line-strong text-ink-2"
+        onClick={() =>
+          start(async () => {
+            try {
+              await addScheduledWorkout(ghost.date);
+            } catch {
+              // nothing changes, so another tap tries again
+            }
+          })
+        }
+        className="tap grid size-11 place-items-center rounded-full border border-line-strong text-ink-2"
         aria-label="Add to calendar"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
       </button>
       <Link
         href="/app/fitness"
-        className="tap inline-flex h-9 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold"
+        className="tap inline-flex h-11 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold"
         style={{ background: softVar(ghost.color), color: colorVar(ghost.color) }}
       >
         <Play className="size-3 fill-current" /> Start

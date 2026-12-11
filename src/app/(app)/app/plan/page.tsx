@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lte, notInArray } from "drizzle-orm";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/primitives";
@@ -107,6 +107,22 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/app/pla
           eq(t.tasks.userId, user.id),
           isNull(t.tasks.doneAt),
           date === user.today ? lte(t.tasks.dueDate, date) : eq(t.tasks.dueDate, date),
+          // not already on the calendar from this day on (a missed block in the past no longer counts)
+          notInArray(
+            t.tasks.id,
+            db
+              .select({ taskId: t.blocks.taskId })
+              .from(t.blocks)
+              .where(
+                and(
+                  eq(t.blocks.userId, user.id),
+                  // NOT IN matches nothing if the list holds a null
+                  isNotNull(t.blocks.taskId),
+                  isNull(t.blocks.skippedAt),
+                  gte(t.blocks.date, date),
+                ),
+              ),
+          ),
         ),
       )
       .orderBy(asc(t.tasks.dueDate), asc(t.tasks.sortOrder), asc(t.tasks.createdAt)),
@@ -149,25 +165,6 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/app/pla
   });
 
   // ── Unscheduled tasks for the selected day ──
-  const taskIds = taskRows.map((r) => r.id);
-  const scheduledTaskIds = new Set(
-    taskIds.length
-      ? (
-          await db
-            .select({ taskId: t.blocks.taskId })
-            .from(t.blocks)
-            .where(
-              and(
-                eq(t.blocks.userId, user.id),
-                inArray(t.blocks.taskId, taskIds),
-                // a missed block in the past no longer counts as scheduled
-                isNull(t.blocks.skippedAt),
-                gte(t.blocks.date, date),
-              ),
-            )
-        ).map((r) => r.taskId)
-      : [],
-  );
   const dayBlocks = blocks.filter((b) => b.date === date && !b.skippedAt);
   const busy = dayBlocks.map((b) => ({
     startMin: b.startMin,
@@ -184,7 +181,6 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/app/pla
   const slotStart = Math.max(user.dayStartMin, 8 * 60, nowRounded);
   const unscheduled: UnscheduledTask[] = [];
   for (const task of taskRows) {
-    if (scheduledTaskIds.has(task.id)) continue;
     const minutes = Math.min(240, Math.max(15, task.estimateMin ?? 60));
     const slot = findFreeSlot(busy, minutes, slotStart, user.dayEndMin);
     // reserve the slot so the next task gets the following gap

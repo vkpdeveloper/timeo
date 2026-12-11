@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, Loader2, Pencil, Play, RotateCcw, ShieldCheck, SkipForward, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Loader2, Pencil, Play, RotateCcw, ShieldCheck, SkipForward, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { createContext, use, useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { deleteBlock, moveBlock, setBlockDone, skipBlock } from "@/actions/blocks";
@@ -99,6 +99,7 @@ function BlockDetail({
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const colors = blockColors(block.color);
   const Icon = KIND_ICON[block.kind];
   const done = !!block.doneAt;
@@ -111,14 +112,25 @@ function BlockDetail({
     return () => clearTimeout(t);
   }, [confirm]);
 
+  // a failed action keeps the sheet open and says so
   const run = (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
+    setError(null);
     start(async () => {
-      await fn();
-      setBusy(null);
-      onClose();
+      try {
+        await fn();
+        onClose();
+      } catch {
+        setError("That didn't save. Try again.");
+      } finally {
+        setBusy(null);
+      }
     });
   };
+
+  // a missed block moves to today, anything else to the day after it
+  const tomorrow = addDays(today, 1);
+  const moveTo = block.date < today ? today : addDays(block.date, 1);
 
   const actions = [
     done
@@ -128,10 +140,10 @@ function BlockDetail({
       ? { key: "unskip", label: "Restore", icon: RotateCcw, fn: () => setBlockDone(block.id, false) }
       : { key: "skip", label: "Skip", icon: SkipForward, fn: () => skipBlock(block.id) },
     {
-      key: "tomorrow",
-      label: "Tomorrow",
+      key: "move",
+      label: moveTo === today ? "Today" : moveTo === tomorrow ? "Tomorrow" : "Next day",
       icon: ArrowRight,
-      fn: () => moveBlock(block.id, addDays(block.date, 1), block.startMin),
+      fn: () => moveBlock(block.id, moveTo, block.startMin),
     },
   ];
 
@@ -226,6 +238,13 @@ function BlockDetail({
           );
         })}
       </div>
+
+      {error && (
+        <p role="alert" className="mt-4 flex animate-pop items-start gap-2 px-1 text-[13.5px] leading-snug font-medium text-warn">
+          <AlertCircle className="mt-px size-4 shrink-0" />
+          {error}
+        </p>
+      )}
 
       <button
         type="button"
