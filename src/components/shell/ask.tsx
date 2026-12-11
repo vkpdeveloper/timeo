@@ -48,6 +48,8 @@ type Form = "task" | "block" | "meal" | "weight";
 type Mode = null | "menu" | Form;
 /** "water" logs 250 ml and shows it on the Water tile. */
 type Target = Form | "water";
+/** What the Water tile shows after a tap. */
+type WaterState = null | "added" | "failed";
 
 const EVENT = "timeo:ask";
 
@@ -127,7 +129,7 @@ export function AskHost() {
   const [mode, setMode] = useState<Mode>(null);
   const [ctx, setCtx] = useState<{ today: string; goals: GoalOption[] } | null>(null);
   const [, start] = useTransition();
-  const [waterAdded, setWaterAdded] = useState(false);
+  const [water, setWater] = useState<WaterState>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const later = (fn: () => void, ms: number) => {
@@ -137,21 +139,49 @@ export function AskHost() {
   const close = () => setMode(null);
 
   const logWater = (thenClose: boolean) => {
-    setWaterAdded(true);
+    setWater("added");
     start(async () => {
-      await addWater(250);
+      try {
+        await addWater(250);
+      } catch {
+        // say so instead, and keep the menu open so the tile can be tapped again
+        setWater("failed");
+        later(() => setWater(null), 2600);
+      }
     });
     later(() => {
-      setWaterAdded(false);
+      setWater(null);
       if (thenClose) close();
     }, 1500);
   };
 
+  const loadCtx = () =>
+    start(async () => {
+      try {
+        setCtx(await getPickerContext());
+      } catch {
+        // keep what we have; the next open tries again
+      }
+    });
+
   const open = (target?: Target) => {
     setMode(target && target !== "water" ? target : "menu");
-    start(async () => setCtx(await getPickerContext()));
+    loadCtx();
     if (target === "water") logWater(true);
   };
+
+  // Load goals and today once the page is idle, so the first shortcut opens a form at once
+  const prefetch = useEffectEvent(() => {
+    if (!ctx) loadCtx();
+  });
+  useEffect(() => {
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => prefetch(), { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(() => prefetch(), 1500);
+    return () => clearTimeout(id);
+  }, []);
 
   const onOpen = useEffectEvent((e: Event) => open((e as CustomEvent<Target | undefined>).detail));
   useEffect(() => {
@@ -176,7 +206,7 @@ export function AskHost() {
 
   return (
     <>
-      <AskSheet open={mode === "menu"} onClose={close} ready={!!ctx} waterAdded={waterAdded} onRun={run} onSent={() => later(close, 900)} />
+      <AskSheet open={mode === "menu"} onClose={close} ready={!!ctx} water={water} onRun={run} onSent={() => later(close, 900)} />
       {ctx && (
         <>
           <TaskSheet open={mode === "task"} onClose={close} goals={ctx.goals} today={ctx.today} />
@@ -213,13 +243,13 @@ function AskSheet({ open, onClose, ...menu }: { open: boolean; onClose: () => vo
 type MenuProps = {
   /** The forms' goals and day have loaded. */
   ready: boolean;
-  waterAdded: boolean;
+  water: WaterState;
   onRun: (item: Item) => void;
   onSent: () => void;
   onClose: () => void;
 };
 
-function AskMenu({ ready, waterAdded, onRun, onSent, onClose }: MenuProps) {
+function AskMenu({ ready, water, onRun, onSent, onClose }: MenuProps) {
   const [query, setQuery] = useState("");
   // Index into `list` picked with the arrow keys (or the pointer, in results); -1 is none
   const [active, setActive] = useState(-1);
@@ -307,7 +337,8 @@ function AskMenu({ ready, waterAdded, onRun, onSent, onClose }: MenuProps) {
                 key={item.id}
                 item={item}
                 active={active === i}
-                done={item.id === "water" && waterAdded}
+                done={item.id === "water" && water === "added"}
+                failed={item.id === "water" && water === "failed"}
                 disabled={disabled(item)}
                 onPick={() => pick(item)}
               />
@@ -354,12 +385,14 @@ function Tile({
   item,
   active,
   done,
+  failed,
   disabled,
   onPick,
 }: {
   item: Item;
   active: boolean;
   done: boolean;
+  failed?: boolean;
   disabled: boolean;
   onPick: () => void;
 }) {
@@ -376,7 +409,9 @@ function Tile({
       )}
     >
       <ItemIcon item={item} done={done} />
-      <span className="text-[14px] leading-tight font-semibold text-ink">{done ? "+250 ml added" : item.label}</span>
+      <span aria-live="polite" className={cn("text-[14px] leading-tight font-semibold", failed ? "text-warn" : "text-ink")}>
+        {done ? "+250 ml added" : failed ? "Didn't save. Try again" : item.label}
+      </span>
     </button>
   );
 }

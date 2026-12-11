@@ -253,6 +253,14 @@
     border-color: var(--line);
   }
 
+  /* 16px stops iOS from zooming into focused fields; in the base layer so
+     text-* utilities can still size a field */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
   /* No italics anywhere, including <em>, <i>, <cite> and markdown output. */
   em,
   i,
@@ -309,13 +317,6 @@ body {
 ::selection {
   background: var(--accent-soft);
   color: var(--ink);
-}
-
-input,
-textarea,
-select {
-  /* 16px stops iOS from zooming into focused fields */
-  font-size: 16px;
 }
 
 button {
