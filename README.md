@@ -63,13 +63,16 @@ Firebase variables are set, notifications are simply off. On iPhone, add Timeo t
 first (iOS 16.4+).
 
 Time-based reminders (block starting, gym session, morning read, evening check-in, Sunday review,
-water) are sent by `/api/cron/notify`, which needs to be called every ~5 minutes:
+water) are sent every 5 minutes by the Timeo server's scheduler (`apps/queue`). Each reminder is
+logged in `notification_log` and sent once.
 
-- **Default: Cloudflare Workers (free).** `cron/` holds a tiny Worker with a `*/5 * * * *` Cron
-  Trigger that calls the endpoint with `CRON_SECRET`. From `cron/`:
-  `npx wrangler login`, `npx wrangler deploy`, then `npx wrangler secret put CRON_SECRET` (same value
-  as on Vercel). Change `TIMEO_URL` in `cron/wrangler.toml` if your site isn't
-  `https://timeo-five.vercel.app`. Logs: `npx wrangler tail timeo-cron`.
+Without the server, `/api/cron/notify` sends the same reminders when called every ~5 minutes:
+
+- **Cloudflare Workers (free).** `cron/` holds a tiny Worker that calls the endpoint with
+  `CRON_SECRET`. Its schedule is off; set `crons = ["*/5 * * * *"]` in `cron/wrangler.toml` to turn
+  it on. From `cron/`: `npx wrangler login`, `npx wrangler deploy`, then
+  `npx wrangler secret put CRON_SECRET` (same value as on Vercel). Change `TIMEO_URL` if your site
+  isn't `https://timeo-five.vercel.app`. Logs: `npx wrangler tail timeo-cron`.
 - **Manual run:** the GitHub Actions workflow (`.github/workflows/reminders.yml`, *Run workflow*)
   authenticates with a GitHub OIDC token instead of a secret (repository must match
   `CRON_GITHUB_REPO`, default `vkpdeveloper/timeo`).
@@ -77,10 +80,6 @@ water) are sent by `/api/cron/notify`, which needs to be called every ~5 minutes
   to `vercel.json` (Vercel sends the `CRON_SECRET` automatically). Hobby only allows daily crons.
 
 Assistant messages run in the background and push "Done" when the app isn't open.
-
-With the Timeo server running, its scheduler sends the same reminders every 5 minutes, so the
-Cloudflare cron can be turned off once the server is up. Running both for a while is safe: each
-reminder is logged in `notification_log` and sent once.
 
 ## Repo layout
 
