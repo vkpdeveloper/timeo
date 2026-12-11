@@ -1,5 +1,6 @@
 "use client";
 
+import { useHotkeys } from "@tanstack/react-hotkeys";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, type PanInfo } from "motion/react";
 import { useRouter } from "next/navigation";
@@ -8,6 +9,7 @@ import { Segmented } from "@/components/ui/controls";
 import { springs } from "@/components/ui/motion";
 import { cn } from "@/lib/cn";
 import { colorVar } from "@/lib/colors";
+import { appHotkeys } from "@/lib/hotkeys";
 import { addDays, dayOfMonth, diffDays, formatWeekdayShort, startOfWeek, toUTCDate, weekDays, WEEKDAY_LETTER } from "@/lib/dates";
 import { type Capacity, capacityText, type DayLoad } from "./capacity";
 import type { PlanView } from "./types";
@@ -58,7 +60,8 @@ export function PlanHeader({
   weekCap: Capacity;
 }) {
   const router = useRouter();
-  const [, start] = useTransition();
+  // pending while the new day or week loads: the capacity line dims until it arrives
+  const [pending, start] = useTransition();
   const [state, setState] = useOptimistic({ date, view });
   const dragged = useRef(false);
 
@@ -73,6 +76,24 @@ export function PlanHeader({
   const inThisWeek = startOfWeek(today) === weekStart;
   const atToday = state.view === "day" ? state.date === today : inThisWeek;
   const week = seasonWeek(season, weekStart);
+  // on today's day view, Today brings the now line back into view
+  const onTodayView = state.view === "day" && state.date === today;
+
+  const goToday = () => {
+    if (!onTodayView) return go(today);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelector("[data-plan-now]")?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  };
+  // a day at a time in day view, a week at a time in week view
+  const step = (dir: 1 | -1) => go(addDays(state.date, state.view === "day" ? dir : dir * 7));
+
+  // sheets suspend these (their own hotkey scope), and they skip keys typed into fields
+  useHotkeys([
+    { hotkey: appHotkeys["plan.prev"], callback: () => step(-1) },
+    { hotkey: appHotkeys["plan.next"], callback: () => step(1) },
+    { hotkey: appHotkeys["plan.today"], callback: goToday },
+    { hotkey: appHotkeys["plan.view"], callback: () => go(state.date, state.view === "day" ? "week" : "day") },
+  ]);
 
   // known only for the week the server rendered; a new week fills in when it arrives
   const sameWeek = startOfWeek(date) === weekStart;
@@ -107,8 +128,8 @@ export function PlanHeader({
             </button>
             <button
               type="button"
-              onClick={() => go(today)}
-              disabled={atToday}
+              onClick={goToday}
+              disabled={state.view === "week" && atToday}
               className="tap relative h-9 rounded-full border border-line-strong px-3.5 text-[13.5px] font-medium text-ink before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] disabled:border-line disabled:text-ink-3"
             >
               Today
@@ -129,7 +150,7 @@ export function PlanHeader({
         </p>
       </header>
 
-      <div data-week-sticky className="sticky top-0 z-30 -mx-4 border-b border-line bg-bg px-4 pt-safe sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+      <div data-week-sticky aria-busy={pending} className="sticky top-0 z-30 -mx-4 border-b border-line bg-bg px-4 pt-safe sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
         <div className="overflow-hidden pt-1">
           <motion.div
             key={weekStart}
@@ -161,12 +182,16 @@ export function PlanHeader({
           </motion.div>
         </div>
         <div className="flex h-12 items-center gap-3">
-          <p className="tnum min-w-0 flex-1 truncate text-[13px] text-ink-2" aria-live="polite">
+          <p
+            className={cn("tnum min-w-0 flex-1 truncate text-[13px] text-ink-2 transition-opacity duration-200", pending && "opacity-50")}
+            aria-live="polite"
+          >
             {capLine || "\u00a0"}
           </p>
           <Segmented
             size="sm"
-            className="w-[112px] shrink-0"
+            // 32px buttons, each with a 44px hit area
+            className="w-[112px] shrink-0 [&>button]:before:absolute [&>button]:before:inset-x-0 [&>button]:before:-inset-y-1.5 [&>button]:before:content-['']"
             value={state.view}
             onChange={(v) => go(state.date, v)}
             options={[
@@ -207,7 +232,7 @@ function RibbonDay({
       role="tab"
       onClick={onSelect}
       aria-selected={selected}
-      aria-label={`${formatWeekdayShort(date)} ${dayOfMonth(date)}`}
+      aria-label={`${formatWeekdayShort(date)} ${dayOfMonth(date)}${isToday ? ", today" : ""}`}
       className="tap relative flex h-[88px] flex-col items-center justify-center gap-1.5 rounded-[14px]"
     >
       {selected && (
