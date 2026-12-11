@@ -2,7 +2,7 @@
 
 import { Check, ChevronLeft, CircleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/controls";
 import { springs, useReducedMotion } from "@/components/ui/motion";
@@ -26,6 +26,10 @@ type ReflectionFields = {
 };
 
 type Assessment = { status: GoalStatus; confidence: number; note: string };
+
+/** How the server stores a line: trimmed, empty as nothing. */
+const norm = (v: string | null | undefined) => (v ?? "").trim();
+const EMPTY_FIELDS: ReflectionFields = { wins: null, slipped: null, learned: null, energisers: null, drainers: null, next: null };
 
 type Step = { kind: "intro" } | { kind: "goal"; goal: GoalWeek } | { kind: "week" } | { kind: "energy" } | { kind: "done" };
 
@@ -54,6 +58,7 @@ export function WeekFlow({
   goals,
   reflection,
   hints,
+  fromReview = false,
 }: {
   weekStart: string;
   title: string;
@@ -64,6 +69,8 @@ export function WeekFlow({
   goals: GoalWeek[];
   reflection: ReflectionFields | null;
   hints: { gave: string[]; drained: string[] };
+  /** Opened from Review: back and Done return there. */
+  fromReview?: boolean;
 }) {
   const steps: Step[] = [
     { kind: "intro" },
@@ -86,9 +93,17 @@ export function WeekFlow({
       ]),
     ),
   );
-  const [fields, setFields] = useState<ReflectionFields>(
-    reflection ?? { wins: null, slipped: null, learned: null, energisers: null, drainers: null, next: null },
+  const [fields, setFields] = useState<ReflectionFields>(reflection ?? EMPTY_FIELDS);
+  // What the server already holds, so an unchanged step skips the save.
+  const [savedGoals, setSavedGoals] = useState<Record<string, Assessment | null>>(() =>
+    Object.fromEntries(
+      goals.map((g) => [
+        g.id,
+        g.update ? { status: g.update.status, confidence: g.update.confidence ?? -1, note: g.update.note ?? "" } : null,
+      ]),
+    ),
   );
+  const [savedFields, setSavedFields] = useState<ReflectionFields | null>(reflection);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -116,24 +131,56 @@ export function WeekFlow({
     return fd;
   };
 
+  /** Saves the reflection fields of one step, unless the server already has them. */
+  const saveFields = (keys: (keyof ReflectionFields)[]) => {
+    if (savedFields && keys.every((k) => norm(fields[k]) === norm(savedFields[k]))) return go(1);
+    const part = Object.fromEntries(keys.map((k) => [k, fields[k]])) as Partial<ReflectionFields>;
+    saveAndNext(async () => {
+      await saveWeeklyReflection(formFrom(part));
+      setSavedFields((s) => ({ ...(s ?? EMPTY_FIELDS), ...part }));
+    });
+  };
+
   const next = () => {
     if (step.kind === "goal") {
-      const a = assessments[step.goal.id];
-      saveAndNext(() => saveGoalUpdate(formFrom({ goalId: step.goal.id, ...a })));
+      const id = step.goal.id;
+      const a = assessments[id];
+      const saved = savedGoals[id];
+      if (saved && saved.status === a.status && saved.confidence === a.confidence && norm(saved.note) === norm(a.note)) return go(1);
+      saveAndNext(async () => {
+        await saveGoalUpdate(formFrom({ goalId: id, ...a }));
+        setSavedGoals((s) => ({ ...s, [id]: a }));
+      });
     } else if (step.kind === "week") {
-      saveAndNext(() => saveWeeklyReflection(formFrom({ wins: fields.wins, slipped: fields.slipped, learned: fields.learned })));
+      saveFields(["wins", "slipped", "learned"]);
     } else if (step.kind === "energy") {
-      saveAndNext(() =>
-        saveWeeklyReflection(formFrom({ energisers: fields.energisers, drainers: fields.drainers, next: fields.next })),
-      );
+      saveFields(["energisers", "drainers", "next"]);
     } else go(1);
   };
+
+  // Cmd/Ctrl+Enter moves on, unless a sheet is open.
+  const nextRef = useRef(next);
+  useEffect(() => {
+    nextRef.current = next;
+  });
+  const canAdvance = !pending && step.kind !== "done";
+  useEffect(() => {
+    if (!canAdvance) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat) return;
+      if (document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      nextRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canAdvance]);
 
   const setField = (k: keyof ReflectionFields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 
   const reduce = useReducedMotion();
-  // From Season (this week) back goes to Season; past weeks open from Review.
-  const back = isCurrent ? { href: "/app/goals", label: "Season" } : { href: "/app/review", label: "Review" };
+  // From Season (this week) back goes to Season; past weeks, and any week opened from Review, go to Review.
+  const back = isCurrent && !fromReview ? { href: "/app/goals", label: "Season" } : { href: "/app/review", label: "Review" };
   const total = steps.length - 1; // the done screen is not a step
   const isLast = step.kind === "energy";
 
@@ -237,7 +284,14 @@ export function WeekFlow({
               )}
               <div className="flex gap-2">
                 {index > 0 && (
-                  <Button variant="secondary" size="icon" className="size-12 rounded-[12px]" onClick={() => go(-1)} aria-label="Back">
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    className="size-12 rounded-[12px]"
+                    onClick={() => go(-1)}
+                    disabled={pending}
+                    aria-label="Back"
+                  >
                     <ChevronLeft className="size-5" />
                   </Button>
                 )}
@@ -465,7 +519,7 @@ function Prompt({
               key={h}
               type="button"
               onClick={() => onChange(current.trim() ? `${current.trim()}, ${h}` : h)}
-              className="tap inline-flex min-h-8 items-center rounded-full bg-sunken px-3 text-[12.5px] font-medium text-ink-2"
+              className="tap inline-flex min-h-11 items-center rounded-full bg-sunken px-3 text-[12.5px] font-medium text-ink-2"
             >
               + {h}
             </button>

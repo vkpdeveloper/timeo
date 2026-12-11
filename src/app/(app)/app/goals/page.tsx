@@ -24,7 +24,7 @@ import { colorVar, tint } from "@/lib/colors";
 import { formatMonthDay, relativeDay, startOfWeek, weekday } from "@/lib/dates";
 import { getActiveSeason, seasonProgress } from "@/lib/queries";
 import { fmtMin } from "./_components/meta";
-import { AddGoalRow, SeasonMenu } from "./_components/overview-client";
+import { AddGoalRow, NewGoalButton, SeasonMenu } from "./_components/overview-client";
 import { WeekStrip } from "./_components/week-strip";
 
 export default function SeasonPage() {
@@ -149,7 +149,8 @@ async function SeasonContent() {
           className="mt-8"
           icon={<Target />}
           title="No open goals"
-          body="Add one from the menu at the top. Three is plenty for twelve weeks."
+          body="Three is plenty for twelve weeks."
+          action={<NewGoalButton endDateLabel={endLabel} />}
           timi={GUIDE.canIFit("a new goal")}
           timiLabel="What fits?"
         />

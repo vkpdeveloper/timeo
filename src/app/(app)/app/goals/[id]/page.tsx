@@ -143,7 +143,7 @@ async function GoalContent({ params }: { params: PageProps<"/app/goals/[id]">["p
         </Section>
       )}
 
-      <Section title="Check-ins" action={!done && <CheckInButton goalId={goal.id} suggested={health?.autoStatus ?? goal.status} />}>
+      <Section title="Check-ins" action={!done && <CheckInButton goalId={goal.id} suggested={health?.autoStatus ?? goal.status} lastConfidence={updates[0]?.confidence ?? 70} />}>
         {updates.length === 0 ? (
           <Card className="px-4 py-4 text-[13.5px] text-ink-3">No check-ins yet. Check in once a week to see a trend.</Card>
         ) : (

@@ -3,7 +3,7 @@
 import { AlertTriangle, Check, ChevronLeft, Flag, Plus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { springs, useReducedMotion } from "@/components/ui/motion";
 import { Field, Input, Label, PillPicker, Segmented, Stepper, Textarea } from "@/components/ui/controls";
@@ -32,6 +32,39 @@ const STEPS = ["season", "time", "dump", "goals", "details", "capacity", "milest
 type Step = (typeof STEPS)[number];
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+const DRAFT_KEY = "timeo.season-draft";
+
+type SavedDraft = {
+  step: Step;
+  goalIdx: number;
+  name: string;
+  intention: string;
+  startDate: string;
+  capacity: number;
+  dump: string;
+  goals: DraftGoal[];
+};
+
+function loadDraft(): SavedDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as SavedDraft;
+    return d && STEPS.includes(d.step) && Array.isArray(d.goals) ? d : null;
+  } catch {
+    return null;
+  }
+}
+function saveDraft(d: SavedDraft | null) {
+  try {
+    if (d) localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch {}
+}
+
+/** True when a dialog or sheet is open, so global shortcuts leave it alone. */
+const dialogOpen = () => typeof document !== "undefined" && !!document.querySelector("[role=dialog]");
+
 const HOURS_BY_TIER: Record<Tier, number> = { core: 4, secondary: 2, support: 1 };
 
 /** Lines from the brain dump, cleaned of bullets and numbering. */
@@ -55,9 +88,36 @@ export function SeasonWizard({ today, currentSeason }: { today: string; currentS
   const [capacity, setCapacity] = useState(15);
   const [dump, setDump] = useState("");
   const [goals, setGoals] = useState<DraftGoal[]>([]);
+  const [goalText, setGoalText] = useState("");
+  const [hydrated, setHydrated] = useState(false);
 
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+
+  // Bring back an unfinished draft. localStorage is only readable after hydration.
+  useEffect(() => {
+    const d = loadDraft();
+    if (d) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after hydration
+      setStep(d.step);
+      setGoalIdx(Math.max(0, Math.min(d.goalIdx ?? 0, Math.max(0, d.goals.length - 1))));
+      setName(d.name ?? "");
+      setIntention(d.intention ?? "");
+      if (isValidISODate(d.startDate)) setStartDate(d.startDate);
+      if (typeof d.capacity === "number") setCapacity(d.capacity);
+      setDump(d.dump ?? "");
+      setGoals(d.goals);
+    }
+    setHydrated(true);
+  }, []);
+
+  const draftState: SavedDraft = { step, goalIdx, name, intention, startDate, capacity, dump, goals };
+  const draftJson = JSON.stringify(draftState);
+  const pristine = step === "season" && !name && !intention && !dump && goals.length === 0;
+  useEffect(() => {
+    if (!hydrated) return;
+    saveDraft(pristine ? null : (JSON.parse(draftJson) as SavedDraft));
+  }, [hydrated, pristine, draftJson]);
 
   const start_ = isValidISODate(startDate) ? startDate : today;
   const endDate = addDays(start_, SEASON_DAYS - 1);
@@ -125,10 +185,14 @@ export function SeasonWizard({ today, currentSeason }: { today: string; currentS
         milestones: g.milestones.map((m) => ({ title: m.title, dueDate: m.dueDate })),
       })),
     };
+    const saved = draftState;
+    saveDraft(null);
     start(async () => {
       try {
         await createSeason(draft);
       } catch (e) {
+        if (e && typeof e === "object" && "digest" in e) throw e; // redirect
+        saveDraft(saved);
         setError(e instanceof Error ? e.message : "Could not save the season");
       }
     });
@@ -141,13 +205,39 @@ export function SeasonWizard({ today, currentSeason }: { today: string; currentS
       window.scrollTo({ top: 0 });
       return;
     }
-    if (step === "goals") setGoalIdx(0);
+    if (step === "goals") {
+      if (goalText.trim()) addGoal(goalText);
+      setGoalText("");
+      setGoalIdx(0);
+    }
     if (step === "milestones") return finish();
     go(STEPS[stepIndex + 1], 1);
   };
 
   const canNext =
-    step === "season" ? name.trim().length > 0 : step === "goals" || step === "details" ? goals.length > 0 : true;
+    step === "season"
+      ? name.trim().length > 0
+      : step === "goals"
+        ? goals.length > 0 || goalText.trim().length > 0
+        : step === "details"
+          ? goals.length > 0
+          : true;
+
+  // Cmd/Ctrl+Enter moves on, unless a sheet is open over the step.
+  const nextRef = useRef(next);
+  useEffect(() => {
+    nextRef.current = next;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat) return;
+      if (pending || !canNext || dialogOpen()) return;
+      e.preventDefault();
+      nextRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending, canNext]);
 
   const primaryLabel =
     step === "dump"
@@ -211,7 +301,20 @@ export function SeasonWizard({ today, currentSeason }: { today: string; currentS
               <>
                 <StepTitle title="Name your season" body="It sits at the top of Season for the next twelve weeks." />
                 <Field label="Season name">
-                  <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Autumn build" maxLength={80} autoFocus className="!py-3.5 !text-[18px] font-medium" />
+                  <Input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      if (name.trim() && !pending) next();
+                    }}
+                    enterKeyHint="next"
+                    placeholder="e.g. Autumn build"
+                    maxLength={80}
+                    autoFocus
+                    className="!py-3.5 !text-[18px] font-medium"
+                  />
                 </Field>
                 <Field label="Intention" hint="optional, one sentence">
                   <Textarea value={intention} onChange={(e) => setIntention(e.target.value)} rows={2} placeholder="e.g. Ship the thing, get strong, stay calm" />
@@ -254,7 +357,9 @@ export function SeasonWizard({ today, currentSeason }: { today: string; currentS
               </>
             )}
 
-            {step === "goals" && <GoalsStep dump={dump} goals={goals} onAdd={addGoal} onRemove={removeGoal} />}
+            {step === "goals" && (
+              <GoalsStep dump={dump} goals={goals} text={goalText} onText={setGoalText} onAdd={addGoal} onRemove={removeGoal} />
+            )}
 
             {step === "details" && goals[goalIdx] && (
               <DetailsStep
@@ -310,15 +415,18 @@ function StepTitle({ title, body, eyebrow }: { title: ReactNode; body?: ReactNod
 function GoalsStep({
   dump,
   goals,
+  text,
+  onText: setText,
   onAdd,
   onRemove,
 }: {
   dump: string;
   goals: DraftGoal[];
+  text: string;
+  onText: (text: string) => void;
   onAdd: (title: string) => void;
   onRemove: (key: string) => void;
 }) {
-  const [text, setText] = useState("");
   const taken = new Set(goals.map((g) => g.title.toLowerCase()));
   const ideas = dumpIdeas(dump).filter((i) => !taken.has(i.toLowerCase()));
 
@@ -528,7 +636,6 @@ function CapacityStep({
             </div>
             <div className="flex items-center gap-2.5">
               <Segmented<Tier>
-                size="sm"
                 className="flex-1"
                 value={g.tier}
                 onChange={(tier) => onChange(g.key, { tier })}
@@ -590,7 +697,7 @@ function MilestonesStep({
                         type="button"
                         aria-label={`Remove ${m.title}`}
                         onClick={() => onChange(g.key, { milestones: g.milestones.filter((x) => x.key !== m.key) })}
-                        className="tap -mr-2 grid size-9 shrink-0 place-items-center rounded-full text-ink-3"
+                        className="tap -my-1 -mr-3 grid size-11 shrink-0 place-items-center rounded-full text-ink-3"
                       >
                         <X className="size-4" />
                       </button>
@@ -643,6 +750,7 @@ function MilestoneDraftSheet({
     { value: "w12", label: `End · ${formatMonthDay(endDate)}`, date: endDate },
   ];
   const [title, setTitle] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [choice, setChoice] = useState<string>("w4");
   const [custom, setCustom] = useState(weekEnd(6));
   const dueDate = choice === "none" ? null : choice === "date" ? (isValidISODate(custom) ? custom : null) : presets.find((p) => p.value === choice)!.date;
@@ -652,6 +760,7 @@ function MilestoneDraftSheet({
     onAdd({ title: title.trim().slice(0, 200), dueDate });
     setTitle("");
     if (!more) onClose();
+    else inputRef.current?.focus();
   };
 
   return (
@@ -663,7 +772,7 @@ function MilestoneDraftSheet({
         }}
       >
         <Field>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Beta in 10 hands" autoFocus maxLength={200} />
+          <Input ref={inputRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Beta in 10 hands" autoFocus maxLength={200} />
         </Field>
         <Field label="By when">
           <PillPicker

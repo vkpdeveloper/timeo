@@ -1,27 +1,36 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
-import { useState } from "react";
-import { SubmitButton } from "@/components/ui/button";
+import { useState, useTransition, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
 import { ColorPicker, Field, Input, PillPicker, Segmented, Stepper, Textarea } from "@/components/ui/controls";
 import { Sheet } from "@/components/ui/sheet";
 import type { Goal, Season } from "@/db/schema";
 import { createGoal, updateGoal, updateSeason } from "../actions";
 import { AREAS, TIERS, fmtHours, type Area, type Tier } from "./meta";
 
-/** Runs a form action, closes on success and keeps the error for display. */
+/**
+ * Submits a form in a transition, closes on success and keeps the error for
+ * display. Uses onSubmit rather than `action` so a failed save keeps what was typed.
+ */
 export function useSubmit(action: (fd: FormData) => Promise<unknown>, onDone: () => void) {
   const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
   return {
     error,
-    action: async (fd: FormData) => {
+    pending,
+    onSubmit: (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
       setError(null);
-      try {
-        await action(fd);
-        onDone();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "That didn't save. Try again.");
-      }
+      start(async () => {
+        try {
+          await action(fd);
+          onDone();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "That didn't save. Try again.");
+        }
+      });
     },
   };
 }
@@ -47,11 +56,11 @@ export function GoalSheet({
   goal?: Goal;
   endDateLabel?: string;
 }) {
-  const { error, action } = useSubmit(goal ? updateGoal : createGoal, onClose);
+  const { error, pending, onSubmit } = useSubmit(goal ? updateGoal : createGoal, onClose);
   const [hours, setHours] = useState(goal?.weeklyHours ?? 3);
   return (
     <Sheet open={open} onClose={onClose} title={goal ? "Edit goal" : "New goal"} tall>
-      <form action={action} key={goal?.id ?? "new"}>
+      <form onSubmit={onSubmit} key={goal?.id ?? "new"}>
         {goal && <input type="hidden" name="id" value={goal.id} />}
         <Field label="Goal">
           <Input name="title" placeholder="e.g. Ship v2 of the app" defaultValue={goal?.title} required autoFocus={!goal} />
@@ -82,18 +91,20 @@ export function GoalSheet({
           <Stepper name="weeklyHours" value={hours} onChange={setHours} step={0.5} min={0} max={40} format={fmtHours} />
         </Field>
         <ErrorNote error={error} />
-        <SubmitButton variant="accent" size="lg" className="mt-2">{goal ? "Save" : "Add goal"}</SubmitButton>
+        <Button type="submit" variant="accent" size="lg" className="mt-2" loading={pending}>
+          {goal ? "Save" : "Add goal"}
+        </Button>
       </form>
     </Sheet>
   );
 }
 
 export function SeasonSheet({ open, onClose, season }: { open: boolean; onClose: () => void; season: Season }) {
-  const { error, action } = useSubmit(updateSeason, onClose);
+  const { error, pending, onSubmit } = useSubmit(updateSeason, onClose);
   const [cap, setCap] = useState(season.weeklyCapacityHours);
   return (
     <Sheet open={open} onClose={onClose} title="Edit season">
-      <form action={action}>
+      <form onSubmit={onSubmit}>
         <input type="hidden" name="id" value={season.id} />
         <Field label="Name">
           <Input name="name" defaultValue={season.name} required />
@@ -105,7 +116,9 @@ export function SeasonSheet({ open, onClose, season }: { open: boolean; onClose:
           <Stepper name="capacity" value={cap} onChange={setCap} min={1} max={100} format={(v) => `${v}h`} />
         </Field>
         <ErrorNote error={error} />
-        <SubmitButton variant="accent" size="lg" className="mt-2">Save</SubmitButton>
+        <Button type="submit" variant="accent" size="lg" className="mt-2" loading={pending}>
+          Save
+        </Button>
       </form>
     </Sheet>
   );
