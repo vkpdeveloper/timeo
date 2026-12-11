@@ -27,11 +27,43 @@ function write(logId: string, v: RestState) {
   } catch {}
 }
 
+/** Two soft notes. The context is made (and unlocked) on a tap, so it may play later. */
+function chime(ctx: AudioContext | null) {
+  if (!ctx) return;
+  try {
+    void ctx.resume();
+    const t0 = ctx.currentTime + 0.05;
+    [659.25, 987.77].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = f;
+      const t = t0 + i * 0.18;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.3);
+    });
+  } catch {}
+}
+
 export function useRestTimer(logId: string) {
   const [state, setState] = useState<RestState>(null);
   const [now, setNow] = useState(() => Date.now());
   const [finished, setFinished] = useState(false);
   const buzzed = useRef(false);
+  const audio = useRef<AudioContext | null>(null);
+
+  // Runs inside the tap that starts a rest, which is what lets the chime play later.
+  const ensureAudio = () => {
+    try {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!audio.current && Ctx) audio.current = new Ctx();
+      void audio.current?.resume();
+    } catch {}
+  };
 
   // restore a running timer after a reload
   useEffect(() => {
@@ -50,6 +82,8 @@ export function useRestTimer(logId: string) {
   useEffect(() => {
     if (!state || remaining > 0 || buzzed.current) return;
     buzzed.current = true;
+    // only chime when it ends while the screen is open, not when coming back much later
+    if (Date.now() - state.end < 10_000) chime(audio.current);
     try {
       navigator.vibrate?.([180, 90, 180]);
     } catch {}
@@ -59,6 +93,36 @@ export function useRestTimer(logId: string) {
       setFinished(true);
     });
   }, [remaining, state, logId]);
+
+  useEffect(() => {
+    const a = audio;
+    return () => void a.current?.close().catch(() => {});
+  }, []);
+
+  // keep the screen awake while resting
+  const active = !!state;
+  useEffect(() => {
+    if (!active || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let cancelled = false;
+    const acquire = async () => {
+      try {
+        const l = await navigator.wakeLock.request("screen");
+        if (cancelled) void l.release().catch(() => {});
+        else lock = l;
+      } catch {}
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") void acquire();
+    };
+    void acquire();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVis);
+      void lock?.release().catch(() => {});
+    };
+  }, [active]);
 
   useEffect(() => {
     if (!finished) return;
@@ -81,9 +145,12 @@ export function useRestTimer(logId: string) {
     remaining,
     total: state?.total ?? 0,
     end: state?.end ?? 0,
-    active: !!state,
+    active,
     finished,
-    start: (sec: number) => set({ end: Date.now() + sec * 1000, total: sec }),
+    start: (sec: number) => {
+      ensureAudio();
+      set({ end: Date.now() + sec * 1000, total: sec });
+    },
     adjust: (delta: number) =>
       state && set({ end: Math.max(Date.now() + 1000, state.end + delta * 1000), total: Math.max(1, state.total + delta) }),
     skip: () => set(null),
@@ -99,57 +166,63 @@ export function RestBar({ rest, next }: { rest: RestTimer; next?: string }) {
   const reduce = useReducedMotion();
   const btn = "tap tnum grid h-12 min-w-12 shrink-0 place-items-center rounded-[12px] px-3 text-[15px] font-medium";
   return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={reduce ? { opacity: 0 } : { y: 120, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={reduce ? { opacity: 0 } : { y: 120, opacity: 0 }}
-          transition={springs.sheet}
-          className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,var(--safe-bottom))] lg:left-[84px]"
-        >
-          <div className="mx-auto max-w-[620px] overflow-hidden rounded-[20px] border border-line-strong bg-surface shadow-float">
-            {rest.active ? (
-              <div className="px-4 pt-3.5 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1" aria-live="polite">
-                    <div className="text-[12.5px] font-medium text-ink-3">Rest</div>
-                    <Countdown to={rest.end} className="mt-1 text-[40px] font-medium tracking-tight text-ink" />
+    <>
+      {/* Announced once when rest ends; the ticking digits stay quiet. */}
+      <span className="sr-only" aria-live="polite">
+        {rest.finished ? "Rest over" : ""}
+      </span>
+      <AnimatePresence>
+        {show && (
+          <motion.div
+            initial={reduce ? { opacity: 0 } : { y: 120, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={reduce ? { opacity: 0 } : { y: 120, opacity: 0 }}
+            transition={springs.sheet}
+            className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(10px,var(--safe-bottom))] lg:left-[84px]"
+          >
+            <div className="mx-auto max-w-[620px] overflow-hidden rounded-[20px] border border-line-strong bg-surface shadow-float">
+              {rest.active ? (
+                <div className="px-4 pt-3.5 pb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-medium text-ink-3">Rest</div>
+                      <Countdown to={rest.end} className="mt-1 text-[40px] font-medium tracking-tight text-ink" />
+                    </div>
+                    <button type="button" onClick={() => rest.adjust(-15)} aria-label="15 seconds less" className={`${btn} bg-sunken text-ink`}>
+                      −15
+                    </button>
+                    <button type="button" onClick={() => rest.adjust(15)} aria-label="15 seconds more" className={`${btn} bg-sunken text-ink`}>
+                      +15
+                    </button>
+                    <button type="button" onClick={rest.skip} className={`${btn} bg-ink px-4 text-bg`}>
+                      Skip
+                    </button>
                   </div>
-                  <button type="button" onClick={() => rest.adjust(-15)} aria-label="15 seconds less" className={`${btn} bg-sunken text-ink`}>
-                    −15
-                  </button>
-                  <button type="button" onClick={() => rest.adjust(15)} aria-label="15 seconds more" className={`${btn} bg-sunken text-ink`}>
-                    +15
-                  </button>
-                  <button type="button" onClick={rest.skip} className={`${btn} bg-ink px-4 text-bg`}>
-                    Skip
-                  </button>
+                  <LinearProgress startAt={rest.end - rest.total * 1000} endAt={rest.end} color="var(--accent)" height={3} className="mt-3" />
+                  <div className="mt-2.5 truncate text-[13px] text-ink-3">
+                    {next ? (
+                      <>
+                        Next: <span className="text-ink-2">{next}</span>
+                      </>
+                    ) : (
+                      "\u00a0"
+                    )}
+                  </div>
                 </div>
-                <LinearProgress startAt={rest.end - rest.total * 1000} endAt={rest.end} color="var(--accent)" height={3} className="mt-3" />
-                <div className="mt-2.5 truncate text-[13px] text-ink-3">
-                  {next ? (
-                    <>
-                      Next: <span className="text-ink-2">{next}</span>
-                    </>
-                  ) : (
-                    "\u00a0"
-                  )}
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={rest.dismiss}
-                className="flex min-h-16 w-full flex-col items-center justify-center px-4 py-2.5 text-center"
-              >
-                <span className="text-[16px] font-semibold text-accent">Rest over</span>
-                {next && <span className="mt-0.5 max-w-full truncate text-[13px] text-ink-2">{next}</span>}
-              </button>
-            )}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+              ) : (
+                <button
+                  type="button"
+                  onClick={rest.dismiss}
+                  className="flex min-h-16 w-full flex-col items-center justify-center px-4 py-2.5 text-center"
+                >
+                  <span className="text-[16px] font-semibold text-accent">Rest over</span>
+                  {next && <span className="mt-0.5 max-w-full truncate text-[13px] text-ink-2">{next}</span>}
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

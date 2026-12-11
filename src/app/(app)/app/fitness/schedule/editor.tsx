@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { colorVar } from "@/lib/colors";
 import { formatDuration, toTimeInput, WEEKDAY_NAMES } from "@/lib/dates";
 import type { ScheduleDay } from "@/lib/fitness";
-import { ErrorNote, type RoutineOption } from "../_components/day-actions";
+import { ErrorNote, isNextSignal, SAVE_ERROR, type RoutineOption } from "../_components/day-actions";
 import { saveScheduleDay, saveTrainingNotes } from "./actions";
 import { listText } from "@/lib/text";
 
@@ -91,13 +91,20 @@ export function ScheduleEditor({
 function NotesCard({ notes }: { notes: string }) {
   const [value, setValue] = useState(notes);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const dirty = value !== notes && !saved;
   return (
     <Section title="Program notes" hint="Shown to you and to Timi.">
       <form
         action={async (fd) => {
-          await saveTrainingNotes(fd);
-          setSaved(true);
+          setError(null);
+          try {
+            await saveTrainingNotes(fd);
+            setSaved(true);
+          } catch (e) {
+            if (isNextSignal(e)) throw e;
+            setError(SAVE_ERROR);
+          }
         }}
         className="card p-3"
       >
@@ -112,6 +119,7 @@ function NotesCard({ notes }: { notes: string }) {
           placeholder="e.g. Aim for about 2 reps in reserve."
           className="border-0 bg-transparent px-1.5 focus:bg-transparent focus:shadow-none"
         />
+        <ErrorNote error={error} className="mt-2 px-1.5" />
         <div className="flex items-center justify-end gap-3 px-1 pt-2">
           {saved && <span className="text-[12.5px] text-ink-3">Saved</span>}
           <SubmitButton size="sm" className="h-11 px-4" variant={dirty ? "primary" : "secondary"} disabled={!dirty}>

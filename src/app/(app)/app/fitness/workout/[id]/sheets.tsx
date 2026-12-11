@@ -12,6 +12,8 @@ import { cn } from "@/lib/cn";
 import { tint } from "@/lib/colors";
 import { formatDuration } from "@/lib/dates";
 import { fmtVolume, type ExerciseOption } from "@/lib/fitness-math";
+import { ConfirmDelete } from "../../_components/confirm-delete";
+import { isNextSignal } from "../../_components/day-actions";
 import { discardWorkout, finishWorkout } from "./actions";
 import { clearDraft } from "./draft";
 import type { LSet } from "./logger";
@@ -120,8 +122,19 @@ export function SetMenu({
   onNote: (note: string) => void;
   onDelete: () => void;
 }) {
+  // The note being typed, kept by set id and saved when the sheet closes.
+  const [draft, setDraft] = useState<{ id: string; note: string } | null>(null);
+  const note = set && draft?.id === set.id ? draft.note : (set?.note ?? "");
+  const saveNote = () => {
+    if (set && draft?.id === set.id && draft.note !== set.note) onNote(draft.note);
+    setDraft(null);
+  };
+  const close = () => {
+    saveNote();
+    onClose();
+  };
   return (
-    <Sheet open={open} onClose={onClose} title={exerciseName} description="Set options">
+    <Sheet open={open} onClose={close} title={exerciseName} description="Set options">
       {set && (
         <div key={set.id} className="pb-1">
           <Field label="Type">
@@ -137,23 +150,15 @@ export function SetMenu({
           <Field label="Note">
             <Textarea
               rows={2}
-              defaultValue={set.note}
+              value={note}
               placeholder="e.g. Last rep with a slight cheat"
-              onBlur={(e) => e.target.value !== set.note && onNote(e.target.value)}
+              onChange={(e) => setDraft({ id: set.id, note: e.target.value })}
+              onBlur={saveNote}
             />
           </Field>
           <div className="flex gap-2.5">
-            <Button
-              type="button"
-              variant="danger"
-              size="icon"
-              className="size-12 rounded-[12px]"
-              aria-label="Delete set"
-              onClick={onDelete}
-            >
-              <Trash2 className="size-[18px]" />
-            </Button>
-            <Button type="button" size="lg" className="flex-1" onClick={onClose}>
+            <ConfirmDelete label="Delete set" large onDelete={onDelete} />
+            <Button type="button" size="lg" className="flex-1" onClick={close}>
               Done
             </Button>
           </div>
@@ -180,6 +185,8 @@ export function FinishSheet({
   workingSets,
   volume,
   undone,
+  filled,
+  onKeepFilled,
   prs,
   defaultFeeling,
   defaultNotes,
@@ -195,6 +202,9 @@ export function FinishSheet({
   workingSets: number;
   volume: number;
   undone: number;
+  /** Unticked sets that have weight or reps typed in. */
+  filled: number;
+  onKeepFilled: () => void;
   prs: PR[];
   defaultFeeling: number | null;
   defaultNotes: string | null;
@@ -207,6 +217,21 @@ export function FinishSheet({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const discard = () =>
+    startDiscard(async () => {
+      setError(null);
+      try {
+        await discardWorkout(logId);
+        clearDraft(logId);
+      } catch (e) {
+        if (isNextSignal(e)) {
+          clearDraft(logId);
+          throw e; // redirect
+        }
+        setError("That didn't delete. Try again.");
+      }
+    });
+
   const finish = () =>
     start(async () => {
       setError(null);
@@ -215,7 +240,7 @@ export function FinishSheet({
         clearDraft(logId);
         await finishWorkout(logId, { feeling: feeling ? Number(feeling) : null, notes });
       } catch (e) {
-        if (e && typeof e === "object" && "digest" in e) throw e; // redirect
+        if (isNextSignal(e)) throw e; // redirect
         setError("Could not save. Check your connection and try again.");
       }
     });
@@ -257,9 +282,20 @@ export function FinishSheet({
       )}
 
       {undone > 0 && (
-        <p className="mt-4 rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13.5px] text-warn">
-          {undone} unticked {undone === 1 ? "set" : "sets"} will be dropped. Tick a set to keep it.
-        </p>
+        <div className="mt-4 rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13.5px] text-warn">
+          <p>
+            {undone} unticked {undone === 1 ? "set" : "sets"} will be dropped. Tick a set to keep it.
+          </p>
+          {filled > 0 && (
+            <button
+              type="button"
+              onClick={onKeepFilled}
+              className="tap -mx-1 mt-1 inline-flex h-11 items-center px-1 text-[14px] font-semibold underline decoration-warn/40 underline-offset-4"
+            >
+              Keep {filled} filled {filled === 1 ? "set" : "sets"}
+            </button>
+          )}
+        </div>
       )}
 
       <Field label="How did it feel?" className="mt-5">
@@ -294,10 +330,7 @@ export function FinishSheet({
       <button
         type="button"
         disabled={discarding}
-        onClick={() => (confirmDiscard ? startDiscard(() => {
-                clearDraft(logId);
-                return discardWorkout(logId);
-              }) : setConfirmDiscard(true))}
+        onClick={() => (confirmDiscard ? discard() : setConfirmDiscard(true))}
         className="tap mt-1 h-11 w-full rounded-[12px] text-[14px] font-medium text-ink-2 hover:text-ink"
       >
         {discarding ? "Discarding…" : confirmDiscard ? "Tap again to delete this workout" : editing ? "Delete session" : "Discard workout"}
